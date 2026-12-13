@@ -53,16 +53,10 @@ function shortText(value: unknown, maximumLength: number): string {
   return text.length > maximumLength ? `${text.slice(0, maximumLength - 3)}...` : text;
 }
 
-function fitText(value: unknown, font: PDFFont, size: number, maximumWidth: number): string {
-  const text = safeText(value);
-  if (font.widthOfTextAtSize(text, size) <= maximumWidth) return text;
-
-  let shortened = text;
-  while (shortened.length > 4 && font.widthOfTextAtSize(`${shortened}...`, size) > maximumWidth) {
-    shortened = shortened.slice(0, -1);
-  }
-
-  return `${shortened}...`;
+function drawFittedText(page: PDFPage, text: string, x: number, y: number, font: PDFFont, preferredSize: number, minimumSize: number, maximumWidth: number, color: ReturnType<typeof rgb>) {
+  let size = preferredSize;
+  while (size > minimumSize && font.widthOfTextAtSize(text, size) > maximumWidth) size -= 0.2;
+  page.drawText(text, { x, y, size, font, color });
 }
 
 function formatYear(year: string): string {
@@ -177,10 +171,11 @@ function drawParticipantsNotice(page: PDFPage, fonts: NoticeFonts, data: ActiveP
   drawCenteredWrapped(page, data.activityName || "EVENT NAME", fonts.eventDisplay, 17, 278, rgb(0.72, 0.02, 0.08), 205, 2, page.getWidth() / 2, 1.08);
   let y = 225;
   participants.forEach((participant) => {
-    const affiliationX = 154;
-    const name = fitText(participant.name || "Student Name", fonts.serifBold, 11.6, affiliationX - 48);
-    page.drawText(name, { x: 38, y, size: 11.6, font: fonts.serifBold, color: black });
-    page.drawText(shortText(`${formatYear(participant.year)} - ${participant.department}`, 19), { x: affiliationX, y: y + 1, size: 8.8, font: fonts.sansBold, color: blue });
+    const affiliationX = 138;
+    const name = safeText(participant.name || "Student Name");
+    const affiliation = `${formatYear(participant.year)} - ${safeText(participant.department)}`;
+    drawFittedText(page, name, 38, y, fonts.serifBold, 11.2, 8.6, affiliationX - 48, black);
+    drawFittedText(page, affiliation, affiliationX, y + 1, fonts.sansBold, 8.6, 7.2, 122, blue);
     y -= 18.5;
   });
   if (pageNumber === totalPages && safeText(data.additionalContent)) drawCenteredWrapped(page, safeText(data.additionalContent), fonts.sansBold, 8.8, 9, black, 220, 1, page.getWidth() / 2, 1.1);
