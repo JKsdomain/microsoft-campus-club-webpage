@@ -37,6 +37,43 @@ interface ParticipantRow {
   department: string;
 }
 
+const DEPARTMENT_OPTIONS = [
+  "CSE",
+  "IT",
+  "AIDS",
+  "ECE",
+  "EEE",
+  "Civil",
+  "Mech",
+  "Bio medical",
+  "Bio tech",
+] as const;
+
+const DEFAULT_DEPARTMENT = "CSE";
+
+function normalizeDepartment(value: unknown): string {
+  const department = String(value ?? "").trim();
+  const compactDepartment = department.toLowerCase().replace(/[^a-z]/g, "");
+
+  const legacyDepartments: Record<string, string> = {
+    computerscienceengineering: "CSE",
+    informationtechnology: "IT",
+    artificialintelligencedatascience: "AIDS",
+    electronicscommunicationengineering: "ECE",
+    electricalelectronicsengineering: "EEE",
+    civilengineering: "Civil",
+    mechanicalengineering: "Mech",
+    biomedicalengineering: "Bio medical",
+    biotechnology: "Bio tech",
+  };
+
+  if (DEPARTMENT_OPTIONS.includes(department as (typeof DEPARTMENT_OPTIONS)[number])) {
+    return department;
+  }
+
+  return legacyDepartments[compactDepartment] || DEFAULT_DEPARTMENT;
+}
+
 interface NoticeRecord {
   id: string;
   title: string;
@@ -89,8 +126,6 @@ export default function OBNoticesPage() {
 
   // 1. Quiz Notice fields
   const [quizName, setQuizName] = useState("");
-  const [quizLink, setQuizLink] = useState("https://microsoft-campus-club-webpage.vercel.app/students-corner");
-  const [quizExtra, setQuizExtra] = useState("");
 
   // 2. Event Notice fields
   const [eventName, setEventName] = useState(assignedEvent?.name || "");
@@ -103,13 +138,14 @@ export default function OBNoticesPage() {
   // 3. Quiz Winners Notice fields
   const [winnersQuizName, setWinnersQuizName] = useState("");
   const [winners, setWinners] = useState<WinnerRow[]>([
-    { name: "", year: "III", department: "Computer Science & Engineering" },
+    { name: "", year: "III", department: DEFAULT_DEPARTMENT },
   ]);
+  const [winnersExtra, setWinnersExtra] = useState("");
 
   // 4. Active Participants Notice fields
   const [activityName, setActivityName] = useState("");
   const [participants, setParticipants] = useState<ParticipantRow[]>([
-    { name: "", year: "III", department: "Computer Science & Engineering" },
+    { name: "", year: "III", department: DEFAULT_DEPARTMENT },
   ]);
   const [activeExtra, setActiveExtra] = useState("");
 
@@ -167,8 +203,6 @@ export default function OBNoticesPage() {
       case "QUIZ_NOTICE":
         return {
           quizName: quizName.trim(),
-          quizLink: quizLink.trim(),
-          additionalContent: quizExtra.trim(),
         };
       case "EVENT_NOTICE":
         return {
@@ -186,6 +220,7 @@ export default function OBNoticesPage() {
         return {
           quizName: winnersQuizName.trim(),
           winners: winners.filter((w) => w.name.trim() !== ""),
+          additionalContent: winnersExtra.trim(),
         };
       case "ACTIVE_PARTICIPANTS_NOTICE":
         return {
@@ -214,8 +249,6 @@ export default function OBNoticesPage() {
     const cd = n.contentData || {};
     if (n.noticeType === "QUIZ_NOTICE") {
       setQuizName(cd.quizName || "");
-      setQuizLink(cd.quizLink || "");
-      setQuizExtra(cd.additionalContent || "");
     } else if (n.noticeType === "EVENT_NOTICE") {
       setEventName(cd.eventName || assignedEvent?.name || "");
       setPresenters(Array.isArray(cd.presenters) ? cd.presenters.join(", ") : cd.presenters || "");
@@ -227,15 +260,22 @@ export default function OBNoticesPage() {
       setWinnersQuizName(cd.quizName || "");
       setWinners(
         Array.isArray(cd.winners) && cd.winners.length > 0
-          ? cd.winners
-          : [{ name: "", year: "III", department: "Computer Science & Engineering" }]
+          ? cd.winners.map((winner: WinnerRow) => ({
+              ...winner,
+              department: normalizeDepartment(winner.department),
+            }))
+          : [{ name: "", year: "III", department: DEFAULT_DEPARTMENT }]
       );
+      setWinnersExtra(cd.additionalContent || "");
     } else if (n.noticeType === "ACTIVE_PARTICIPANTS_NOTICE") {
       setActivityName(cd.activityName || "");
       setParticipants(
         Array.isArray(cd.participants) && cd.participants.length > 0
-          ? cd.participants
-          : [{ name: "", year: "III", department: "Computer Science & Engineering" }]
+          ? cd.participants.map((participant: ParticipantRow) => ({
+              ...participant,
+              department: normalizeDepartment(participant.department),
+            }))
+          : [{ name: "", year: "III", department: DEFAULT_DEPARTMENT }]
       );
       setActiveExtra(cd.additionalContent || "");
     } else if (n.noticeType === "PLACEMENT_QUESTIONS_NOTICE") {
@@ -253,7 +293,6 @@ export default function OBNoticesPage() {
     setCurrentStatus("DRAFT");
     setRejectionReason(null);
     setQuizName("");
-    setQuizExtra("");
     if (!assignedEvent) setEventName("");
     setPresenters("");
     setEventVenue("");
@@ -261,9 +300,10 @@ export default function OBNoticesPage() {
     setEventTime("");
     setEventExtra("");
     setWinnersQuizName("");
-    setWinners([{ name: "", year: "III", department: "Computer Science & Engineering" }]);
+    setWinners([{ name: "", year: "III", department: DEFAULT_DEPARTMENT }]);
+    setWinnersExtra("");
     setActivityName("");
-    setParticipants([{ name: "", year: "III", department: "Computer Science & Engineering" }]);
+    setParticipants([{ name: "", year: "III", department: DEFAULT_DEPARTMENT }]);
     setActiveExtra("");
     setPlacementTitle("");
     setPlacementExtra("");
@@ -279,11 +319,7 @@ export default function OBNoticesPage() {
 
     if (noticeType === "QUIZ_NOTICE") {
       if (!quizName.trim()) {
-        setNotification({ text: "Quiz Name is required.", type: "error" });
-        return false;
-      }
-      if (!quizLink.trim() || !quizLink.startsWith("http")) {
-        setNotification({ text: "A valid Quiz Link (starting with http/https) is required.", type: "error" });
+        setNotification({ text: "Quiz topic is required.", type: "error" });
         return false;
       }
     } else if (noticeType === "EVENT_NOTICE") {
@@ -469,7 +505,7 @@ export default function OBNoticesPage() {
 
   // Manage Winner rows
   const handleAddWinner = () => {
-    setWinners((prev) => [...prev, { name: "", year: "III", department: "Computer Science & Engineering" }]);
+    setWinners((prev) => [...prev, { name: "", year: "III", department: DEFAULT_DEPARTMENT }]);
   };
   const handleRemoveWinner = (idx: number) => {
     setWinners((prev) => prev.filter((_, i) => i !== idx));
@@ -484,7 +520,7 @@ export default function OBNoticesPage() {
 
   // Manage Participant rows
   const handleAddParticipant = () => {
-    setParticipants((prev) => [...prev, { name: "", year: "III", department: "Computer Science & Engineering" }]);
+    setParticipants((prev) => [...prev, { name: "", year: "III", department: DEFAULT_DEPARTMENT }]);
   };
   const handleRemoveParticipant = (idx: number) => {
     setParticipants((prev) => prev.filter((_, i) => i !== idx));
@@ -631,43 +667,19 @@ export default function OBNoticesPage() {
 
               <div>
                 <label className="block text-xs font-medium text-[#CBD5E1] mb-1.5">
-                  Quiz Name <span className="text-red-400">*</span>
+                  Quiz Topic <span className="text-red-400">*</span>
                 </label>
                 <input
                   type="text"
                   value={quizName}
                   onChange={(e) => setQuizName(e.target.value)}
-                  placeholder="e.g. Python & Algorithms Weekly Challenge"
+                  placeholder="e.g. Python Algorithms Trivia"
                   className="w-full h-11 px-4 rounded-xl bg-[#07111F] border border-white/15 text-white text-sm focus:outline-none focus:border-[#0078D4]"
                   required
                 />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#CBD5E1] mb-1.5">
-                  Quiz URL / Link <span className="text-red-400">*</span>
-                </label>
-                <input
-                  type="url"
-                  value={quizLink}
-                  onChange={(e) => setQuizLink(e.target.value)}
-                  placeholder="https://microsoft-campus-club-webpage.vercel.app/students-corner"
-                  className="w-full h-11 px-4 rounded-xl bg-[#07111F] border border-white/15 text-white text-sm focus:outline-none focus:border-[#0078D4]"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#CBD5E1] mb-1.5">
-                  Additional Content / Instructions (Optional)
-                </label>
-                <textarea
-                  rows={3}
-                  value={quizExtra}
-                  onChange={(e) => setQuizExtra(e.target.value)}
-                  placeholder="e.g. Think fast! Top 3 scorers win exclusive digital achievement badges."
-                  className="w-full p-4 rounded-xl bg-[#07111F] border border-white/15 text-white text-sm focus:outline-none focus:border-[#0078D4]"
-                />
+                <p className="mt-2 text-[11px] text-[#94A3B8]">
+                  The notice already includes the Student Corner link, so no separate link or optional text is needed.
+                </p>
               </div>
             </div>
           )}
@@ -847,14 +859,17 @@ export default function OBNoticesPage() {
                         </select>
                       </div>
                       <div className="sm:col-span-4">
-                        <input
-                          type="text"
+                        <select
                           value={win.department}
                           onChange={(e) => handleWinnerChange(idx, "department", e.target.value)}
-                          placeholder="Department (e.g. CSE / IT)"
                           className="w-full h-9 px-3 rounded-lg bg-[#07111F] border border-white/15 text-white text-xs focus:outline-none focus:border-[#0078D4]"
-                          required
-                        />
+                        >
+                          {DEPARTMENT_OPTIONS.map((department) => (
+                            <option key={department} value={department}>
+                              {department}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                       <div className="sm:col-span-1 flex justify-end">
                         <button
@@ -870,6 +885,19 @@ export default function OBNoticesPage() {
                     </div>
                   ))}
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#CBD5E1] mb-1.5">
+                  Bottom Message (Optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={winnersExtra}
+                  onChange={(e) => setWinnersExtra(e.target.value)}
+                  placeholder="e.g. Congratulations to our quiz champions!"
+                  className="w-full p-4 rounded-xl bg-[#07111F] border border-white/15 text-white text-sm focus:outline-none focus:border-[#0078D4]"
+                />
               </div>
             </div>
           )}
@@ -943,14 +971,17 @@ export default function OBNoticesPage() {
                         </select>
                       </div>
                       <div className="sm:col-span-4">
-                        <input
-                          type="text"
+                        <select
                           value={part.department}
                           onChange={(e) => handleParticipantChange(idx, "department", e.target.value)}
-                          placeholder="Department (e.g. CSE / IT)"
                           className="w-full h-9 px-3 rounded-lg bg-[#07111F] border border-white/15 text-white text-xs focus:outline-none focus:border-[#0078D4]"
-                          required
-                        />
+                        >
+                          {DEPARTMENT_OPTIONS.map((department) => (
+                            <option key={department} value={department}>
+                              {department}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                       <div className="sm:col-span-1 flex justify-end">
                         <button
@@ -1233,7 +1264,7 @@ export default function OBNoticesPage() {
               {isPreviewLoading ? (
                 <div className="flex items-center space-x-3 text-sm text-[#94A3B8]">
                   <span className="w-5 h-5 border-2 border-[#0078D4] border-t-transparent rounded-full animate-spin" />
-                  <span>Stamping dynamic template PDF...</span>
+                  <span>Generating your notice PDF...</span>
                 </div>
               ) : previewPdfUrl ? (
                 <iframe
@@ -1248,7 +1279,7 @@ export default function OBNoticesPage() {
 
             <div className="flex items-center justify-between pt-2">
               <span className="text-xs text-[#94A3B8] font-mono">
-                Stamping onto supplied official MCC PDF template.
+                Your notice is generated in the MCC poster format.
               </span>
               <div className="flex items-center gap-2">
                 {previewPdfUrl && (
