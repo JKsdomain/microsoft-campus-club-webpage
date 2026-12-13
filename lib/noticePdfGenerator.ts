@@ -53,6 +53,18 @@ function shortText(value: unknown, maximumLength: number): string {
   return text.length > maximumLength ? `${text.slice(0, maximumLength - 3)}...` : text;
 }
 
+function fitText(value: unknown, font: PDFFont, size: number, maximumWidth: number): string {
+  const text = safeText(value);
+  if (font.widthOfTextAtSize(text, size) <= maximumWidth) return text;
+
+  let shortened = text;
+  while (shortened.length > 4 && font.widthOfTextAtSize(`${shortened}...`, size) > maximumWidth) {
+    shortened = shortened.slice(0, -1);
+  }
+
+  return `${shortened}...`;
+}
+
 function formatYear(year: string): string {
   const value = safeText(year).replace(/\s*year\s*/i, "");
   return value ? `${value} YEAR` : "";
@@ -165,8 +177,10 @@ function drawParticipantsNotice(page: PDFPage, fonts: NoticeFonts, data: ActiveP
   drawCenteredWrapped(page, data.activityName || "EVENT NAME", fonts.eventDisplay, 17, 278, rgb(0.72, 0.02, 0.08), 205, 2, page.getWidth() / 2, 1.08);
   let y = 225;
   participants.forEach((participant) => {
-    page.drawText(shortText(participant.name || "Student Name", 24), { x: 38, y, size: 11.6, font: fonts.serifBold, color: black });
-    page.drawText(shortText(`${formatYear(participant.year)} - ${participant.department}`, 19), { x: 166, y: y + 1, size: 8.8, font: fonts.sansBold, color: blue });
+    const affiliationX = 154;
+    const name = fitText(participant.name || "Student Name", fonts.serifBold, 11.6, affiliationX - 48);
+    page.drawText(name, { x: 38, y, size: 11.6, font: fonts.serifBold, color: black });
+    page.drawText(shortText(`${formatYear(participant.year)} - ${participant.department}`, 19), { x: affiliationX, y: y + 1, size: 8.8, font: fonts.sansBold, color: blue });
     y -= 18.5;
   });
   if (pageNumber === totalPages && safeText(data.additionalContent)) drawCenteredWrapped(page, safeText(data.additionalContent), fonts.sansBold, 8.8, 9, black, 220, 1, page.getWidth() / 2, 1.1);
