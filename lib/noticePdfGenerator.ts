@@ -120,36 +120,22 @@ function drawCenteredWrapped(page: PDFPage, text: string, font: PDFFont, size: n
   });
 }
 
-/* The supplied PDFs are flattened artwork. These are small, borderless masks only
-   for their fixed placeholder words; the original panel, artwork and framing remain. */
-function maskPlaceholder(page: PDFPage, x: number, y: number, width: number, height: number, color: ReturnType<typeof rgb>, opacity = 1) {
-  page.drawRectangle({ x, y, width, height, color, opacity });
-}
-
 function drawQuizNotice(page: PDFPage, fonts: NoticeFonts, data: QuizNoticeData) {
-  // Preserve the neon topic card and the static Student Corner link in the original PDF.
-  maskPlaceholder(page, 223, 334, 305, 64, rgb(0.015, 0.045, 0.12), 0.94);
-  maskPlaceholder(page, 235, 212, 270, 54, rgb(0.015, 0.045, 0.12), 0.94);
-  drawCenteredWrapped(page, data.quizName || "QUIZ TOPIC", fonts.eventDisplay, 27, 367, rgb(1, 1, 1), 285, 2, 378, 1.08);
+  // The supplied Weekly Quiz template already contains the card and Student Corner link.
+  drawCenteredWrapped(page, data.quizName || "QUIZ TOPIC", fonts.eventDisplay, 31, 372, rgb(1, 1, 1), 290, 2, 382, 1.12);
 }
 
 function drawEventNotice(page: PDFPage, fonts: NoticeFonts, data: EventNoticeData) {
   const white = rgb(1, 1, 1);
-  const teal = rgb(0.3, 0.59, 0.56);
   const centre = page.getWidth() / 2;
-  // Remove only the original field labels in event_notice_template.pdf.
-  maskPlaceholder(page, 280, 1082, 630, 95, teal, 0.97);
-  maskPlaceholder(page, 430, 784, 340, 142, teal, 0.97);
-  maskPlaceholder(page, 440, 540, 310, 70, teal, 0.97);
-  maskPlaceholder(page, 300, 220, 590, 82, rgb(0.07, 0.45, 0.39), 0.9);
-  drawCenteredWrapped(page, data.eventName || "EVENT NAME", fonts.eventDisplay, 72, 1113, white, 760, 2, centre, 1.03);
-  drawCentered(page, `EVENT DATE: ${safeText(data.date || "TBA")}`, fonts.sansBold, 28, 877, white, centre);
-  drawCentered(page, safeText(data.time || "TBA"), fonts.sansBold, 25, 832, white, centre);
-  drawCentered(page, `EVENT VENUE: ${safeText(data.venue || "TBA")}`, fonts.sansBold, 26, 787, white, centre);
-  drawCentered(page, "PRESENTERS", fonts.sansBold, 31, 686, white, centre);
+  drawCenteredWrapped(page, data.eventName || "EVENT NAME", fonts.eventDisplay, 82, 1120, white, 800, 2, centre, 1.06);
+  drawCentered(page, `EVENT DATE: ${safeText(data.date || "TBA")}`, fonts.sansBold, 33, 815, white, centre);
+  drawCentered(page, safeText(data.time || "TBA"), fonts.sansBold, 30, 766, white, centre);
+  drawCentered(page, `EVENT VENUE: ${safeText(data.venue || "TBA")}`, fonts.sansBold, 31, 717, white, centre);
+  drawCentered(page, "PRESENTERS", fonts.sansBold, 38, 610, white, centre);
   const presenters = Array.isArray(data.presenters) ? data.presenters : String(data.presenters ?? "").split(/[,;\n]+/).map((item) => item.trim()).filter(Boolean);
-  presenters.slice(0, 5).forEach((presenter, index) => drawCentered(page, shortText(presenter, 55), fonts.sansBold, 27, 635 - index * 38, white, centre));
-  if (safeText(data.additionalContent)) drawCenteredWrapped(page, safeText(data.additionalContent), fonts.sans, 23, 262, white, 620, 2, centre, 1.2);
+  presenters.slice(0, 5).forEach((presenter, index) => drawCentered(page, shortText(presenter, 55), fonts.sansBold, 31, 556 - index * 44, white, centre));
+  if (safeText(data.additionalContent)) drawCenteredWrapped(page, safeText(data.additionalContent), fonts.sans, 27, 270, white, 720, 2, centre, 1.2);
 }
 
 function drawWinnersNotice(page: PDFPage, fonts: NoticeFonts, data: QuizWinnersNoticeData, winners: WinnerItem[], pageNumber: number, totalPages: number) {
@@ -157,35 +143,31 @@ function drawWinnersNotice(page: PDFPage, fonts: NoticeFonts, data: QuizWinnersN
   const white = rgb(1, 1, 1);
   const cyan = rgb(0.2, 0.9, 1);
   const centre = page.getWidth() / 2;
-  drawCenteredWrapped(page, data.quizName || "QUIZ TITLE", fonts.eventDisplay, 43, 938, white, 760, 2, centre, 1.08);
-  let y = 845;
+  drawCenteredWrapped(page, data.quizName || "QUIZ TITLE", fonts.eventDisplay, 48, 955, white, 780, 2, centre, 1.1);
+  let y = 850;
   winners.forEach((winner) => {
     page.drawCircle({ x: 230, y: y + 8, size: 6, color: gold });
-    page.drawText(shortText(winner.name || "Student Name", 36), { x: 253, y, size: 29, font: fonts.serifBold, color: white });
-    page.drawText(shortText(`${formatYear(winner.year)} - ${winner.department}`, 26), { x: 760, y: y + 4, size: 19, font: fonts.sansBold, color: cyan });
-    y -= 58;
+    page.drawText(shortText(winner.name || "Student Name", 36), { x: 253, y, size: 33, font: fonts.serifBold, color: white });
+    page.drawText(shortText(`${formatYear(winner.year)} - ${winner.department}`, 26), { x: 760, y: y + 6, size: 21, font: fonts.sansBold, color: cyan });
+    y -= 65;
   });
   if (pageNumber === totalPages && safeText(data.additionalContent)) {
-    maskPlaceholder(page, 250, 72, 720, 52, rgb(0.07, 0.01, 0.14), 0.82);
-    drawCenteredWrapped(page, safeText(data.additionalContent), fonts.script, 25, 94, white, 740, 2, centre, 1.1);
+    drawCenteredWrapped(page, safeText(data.additionalContent), fonts.script, 27, 152, white, 740, 2, centre, 1.1);
   }
 }
 
 function drawParticipantsNotice(page: PDFPage, fonts: NoticeFonts, data: ActiveParticipantsNoticeData, participants: ParticipantItem[], pageNumber: number, totalPages: number) {
   const black = rgb(0.02, 0.02, 0.03);
   const blue = rgb(0.03, 0.25, 0.52);
-  const paleBlue = rgb(0.89, 0.93, 0.98);
   // Use the one rounded list area already in active_participants_notice_template.pdf.
-  maskPlaceholder(page, 78, 297, 145, 22, paleBlue, 0.94);
-  maskPlaceholder(page, 72, 3, 165, 18, paleBlue, 0.95);
-  drawCenteredWrapped(page, data.activityName || "EVENT NAME", fonts.eventDisplay, 16, 304, rgb(0.72, 0.02, 0.08), 190, 2, page.getWidth() / 2, 1.05);
+  drawCenteredWrapped(page, data.activityName || "EVENT NAME", fonts.eventDisplay, 18, 307, rgb(0.72, 0.02, 0.08), 205, 2, page.getWidth() / 2, 1.08);
   let y = 264;
   participants.forEach((participant) => {
-    page.drawText(shortText(participant.name || "Student Name", 24), { x: 38, y, size: 10.4, font: fonts.serifBold, color: black });
-    page.drawText(shortText(`${formatYear(participant.year)} - ${participant.department}`, 19), { x: 180, y: y + 1, size: 8.1, font: fonts.sansBold, color: blue });
-    y -= 17.5;
+    page.drawText(shortText(participant.name || "Student Name", 24), { x: 38, y, size: 11.6, font: fonts.serifBold, color: black });
+    page.drawText(shortText(`${formatYear(participant.year)} - ${participant.department}`, 19), { x: 178, y: y + 1, size: 8.8, font: fonts.sansBold, color: blue });
+    y -= 18.5;
   });
-  if (pageNumber === totalPages && safeText(data.additionalContent)) drawCenteredWrapped(page, safeText(data.additionalContent), fonts.sansBold, 8.2, 8, black, 220, 1, page.getWidth() / 2, 1.1);
+  if (pageNumber === totalPages && safeText(data.additionalContent)) drawCenteredWrapped(page, safeText(data.additionalContent), fonts.sansBold, 8.8, 9, black, 220, 1, page.getWidth() / 2, 1.1);
 }
 
 function drawPlacementNotice(page: PDFPage, fonts: NoticeFonts, data: PlacementNoticeData) {
