@@ -122,20 +122,21 @@ function drawCenteredWrapped(page: PDFPage, text: string, font: PDFFont, size: n
 
 function drawQuizNotice(page: PDFPage, fonts: NoticeFonts, data: QuizNoticeData) {
   // The supplied Weekly Quiz template already contains the card and Student Corner link.
-  drawCenteredWrapped(page, data.quizName || "QUIZ TOPIC", fonts.eventDisplay, 31, 372, rgb(1, 1, 1), 290, 2, 382, 1.12);
+  // Centre the topic in the open space to the right of the question-mark artwork.
+  drawCenteredWrapped(page, data.quizName || "QUIZ TOPIC", fonts.eventDisplay, 28, 292, rgb(1, 1, 1), 275, 2, 398, 1.15);
 }
 
 function drawEventNotice(page: PDFPage, fonts: NoticeFonts, data: EventNoticeData) {
   const white = rgb(1, 1, 1);
   const centre = page.getWidth() / 2;
-  drawCenteredWrapped(page, data.eventName || "EVENT NAME", fonts.eventDisplay, 82, 1120, white, 800, 2, centre, 1.06);
-  drawCentered(page, `EVENT DATE: ${safeText(data.date || "TBA")}`, fonts.sansBold, 33, 815, white, centre);
-  drawCentered(page, safeText(data.time || "TBA"), fonts.sansBold, 30, 766, white, centre);
-  drawCentered(page, `EVENT VENUE: ${safeText(data.venue || "TBA")}`, fonts.sansBold, 31, 717, white, centre);
-  drawCentered(page, "PRESENTERS", fonts.sansBold, 38, 610, white, centre);
+  drawCenteredWrapped(page, data.eventName || "EVENT NAME", fonts.eventDisplay, 104, 1125, white, 880, 2, centre, 1.04);
+  drawCentered(page, `EVENT DATE: ${safeText(data.date || "TBA")}`, fonts.sansBold, 42, 810, white, centre);
+  drawCentered(page, safeText(data.time || "TBA"), fonts.sansBold, 38, 750, white, centre);
+  drawCentered(page, `EVENT VENUE: ${safeText(data.venue || "TBA")}`, fonts.sansBold, 39, 690, white, centre);
+  drawCentered(page, "PRESENTERS", fonts.sansBold, 46, 570, white, centre);
   const presenters = Array.isArray(data.presenters) ? data.presenters : String(data.presenters ?? "").split(/[,;\n]+/).map((item) => item.trim()).filter(Boolean);
-  presenters.slice(0, 5).forEach((presenter, index) => drawCentered(page, shortText(presenter, 55), fonts.sansBold, 31, 556 - index * 44, white, centre));
-  if (safeText(data.additionalContent)) drawCenteredWrapped(page, safeText(data.additionalContent), fonts.sans, 27, 270, white, 720, 2, centre, 1.2);
+  presenters.slice(0, 5).forEach((presenter, index) => drawCentered(page, shortText(presenter, 50), fonts.sansBold, 36, 505 - index * 50, white, centre));
+  if (safeText(data.additionalContent)) drawCenteredWrapped(page, safeText(data.additionalContent), fonts.sans, 31, 250, white, 760, 2, centre, 1.2);
 }
 
 function drawWinnersNotice(page: PDFPage, fonts: NoticeFonts, data: QuizWinnersNoticeData, winners: WinnerItem[], pageNumber: number, totalPages: number) {
@@ -160,11 +161,12 @@ function drawParticipantsNotice(page: PDFPage, fonts: NoticeFonts, data: ActiveP
   const black = rgb(0.02, 0.02, 0.03);
   const blue = rgb(0.03, 0.25, 0.52);
   // Use the one rounded list area already in active_participants_notice_template.pdf.
-  drawCenteredWrapped(page, data.activityName || "EVENT NAME", fonts.eventDisplay, 18, 307, rgb(0.72, 0.02, 0.08), 205, 2, page.getWidth() / 2, 1.08);
+  // Keep the activity name between the static heading and the existing rounded list panel.
+  drawCenteredWrapped(page, data.activityName || "EVENT NAME", fonts.eventDisplay, 17, 278, rgb(0.72, 0.02, 0.08), 205, 2, page.getWidth() / 2, 1.08);
   let y = 264;
   participants.forEach((participant) => {
     page.drawText(shortText(participant.name || "Student Name", 24), { x: 38, y, size: 11.6, font: fonts.serifBold, color: black });
-    page.drawText(shortText(`${formatYear(participant.year)} - ${participant.department}`, 19), { x: 178, y: y + 1, size: 8.8, font: fonts.sansBold, color: blue });
+    page.drawText(shortText(`${formatYear(participant.year)} - ${participant.department}`, 19), { x: 166, y: y + 1, size: 8.8, font: fonts.sansBold, color: blue });
     y -= 18.5;
   });
   if (pageNumber === totalPages && safeText(data.additionalContent)) drawCenteredWrapped(page, safeText(data.additionalContent), fonts.sansBold, 8.8, 9, black, 220, 1, page.getWidth() / 2, 1.1);
