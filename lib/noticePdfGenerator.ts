@@ -1,11 +1,10 @@
 import fs from "fs";
 import path from "path";
-import { PDFDocument, rgb, StandardFonts, PDFFont, PDFPage } from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
+import { PDFDocument, PDFPage, PDFFont, PDFImage, StandardFonts, rgb } from "pdf-lib";
 
 export interface QuizNoticeData {
   quizName: string;
-  quizLink: string;
-  additionalContent?: string;
 }
 
 export interface EventNoticeData {
@@ -26,6 +25,7 @@ export interface WinnerItem {
 export interface QuizWinnersNoticeData {
   quizName: string;
   winners: WinnerItem[];
+  additionalContent?: string;
 }
 
 export interface ParticipantItem {
@@ -46,620 +46,758 @@ export interface PlacementNoticeData {
   additionalContent?: string;
 }
 
-function getTemplatePath(templateFileName: string): string {
-  // First check public directory in project
-  const p1 = path.join(process.cwd(), "public", "templates", "notices", templateFileName);
-  if (fs.existsSync(p1)) return p1;
-  // Fallback to D:\notice if available
-  const fallbackMapping: Record<string, string> = {
-    "quiz_notice_template.pdf": "Weekly quiz college notice.pdf",
-    "event_notice_template.pdf": "EVENT NOTICE TEMPLATE MCC.pdf",
-    "quiz_winners_notice_template.pdf": "QUIZ NOTICE TEMPLATE MCC.pdf",
-    "active_participants_notice_template.pdf": "ACTIVE PARTICIPANTS NOTICE TEMPLATE MCC.pdf",
-    "placement_notice_template.pdf": "Blue White Modern Cyber Security Workshop Invitation.pdf",
-  };
-  const dPath = path.join("D:", "notice", fallbackMapping[templateFileName] || templateFileName);
-  if (fs.existsSync(dPath)) return dPath;
-  throw new Error(`Template not found: ${templateFileName}`);
+const PAGE_WIDTH = 595.28;
+const PAGE_HEIGHT = 841.89;
+const FONT_DIRECTORY = path.join(process.cwd(), "public", "fonts");
+
+const FONT_FILES = {
+  display: "BebasNeue-Regular.ttf",
+  eventDisplay: "LeagueSpartan-Bold.ttf",
+  sans: "Montserrat-Regular.ttf",
+  sansBold: "Montserrat-SemiBold.ttf",
+  serifBold: "LibreBaskerville-Bold.ttf",
+  script: "ArchitectsDaughter-Regular.ttf",
+  serifDisplay: "DMSerifDisplay-Regular.ttf",
+};
+
+interface NoticeFonts {
+  display: PDFFont;
+  eventDisplay: PDFFont;
+  sans: PDFFont;
+  sansBold: PDFFont;
+  serifBold: PDFFont;
+  script: PDFFont;
+  serifDisplay: PDFFont;
 }
 
-function wrapText(text: string, font: PDFFont, fontSize: number, maxWidth: number): string[] {
-  const words = text.split(/\s+/);
+function safeText(value: unknown): string {
+  return String(value ?? "")
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]/g, "-")
+    .replace(/[^\x20-\x7E]/g, " ")
+    .trim();
+}
+
+function shortText(value: unknown, maxLength: number): string {
+  const text = safeText(value);
+  return text.length > maxLength ? `${text.slice(0, maxLength - 3)}...` : text;
+}
+
+function splitIntoChunks<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+
+  for (let index = 0; index < items.length; index += size) {
+    chunks.push(items.slice(index, index + size));
+  }
+
+  return chunks.length > 0 ? chunks : [[]];
+}
+
+function formatYear(year: string): string {
+  const cleanYear = safeText(year).replace(/\s*year\s*/i, "").trim();
+  return cleanYear ? `${cleanYear} YEAR` : "";
+}
+
+async function embedFont(
+  document: PDFDocument,
+  fileName: string,
+  fallback: keyof typeof StandardFonts
+): Promise<PDFFont> {
+  const filePath = path.join(FONT_DIRECTORY, fileName);
+
+  if (fs.existsSync(filePath)) {
+    return document.embedFont(fs.readFileSync(filePath), { subset: true });
+  }
+
+  return document.embedFont(StandardFonts[fallback]);
+}
+
+async function loadFonts(document: PDFDocument): Promise<NoticeFonts> {
+  document.registerFontkit(fontkit);
+
+  return {
+    display: await embedFont(document, FONT_FILES.display, "HelveticaBold"),
+    eventDisplay: await embedFont(document, FONT_FILES.eventDisplay, "HelveticaBold"),
+    sans: await embedFont(document, FONT_FILES.sans, "Helvetica"),
+    sansBold: await embedFont(document, FONT_FILES.sansBold, "HelveticaBold"),
+    serifBold: await embedFont(document, FONT_FILES.serifBold, "TimesRomanBold"),
+    script: await embedFont(document, FONT_FILES.script, "Helvetica"),
+    serifDisplay: await embedFont(document, FONT_FILES.serifDisplay, "TimesRoman"),
+  };
+}
+
+async function loadLogo(document: PDFDocument): Promise<PDFImage | null> {
+  const logoPath = path.join(process.cwd(), "public", "images", "mcc-logo.jpeg");
+
+  if (!fs.existsSync(logoPath)) {
+    return null;
+  }
+
+  try {
+    return await document.embedJpg(fs.readFileSync(logoPath));
+  } catch {
+    return null;
+  }
+}
+
+function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): string[] {
+  const words = safeText(text).split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let currentLine = "";
 
   for (const word of words) {
-    const testLine = currentLine ? `${currentLine} ${word}` : word;
-    const testWidth = font.widthOfTextAtSize(testLine, fontSize);
-    if (testWidth <= maxWidth) {
-      currentLine = testLine;
+    const nextLine = currentLine ? `${currentLine} ${word}` : word;
+
+    if (font.widthOfTextAtSize(nextLine, size) <= maxWidth || !currentLine) {
+      currentLine = nextLine;
     } else {
-      if (currentLine) lines.push(currentLine);
+      lines.push(currentLine);
       currentLine = word;
     }
   }
-  if (currentLine) lines.push(currentLine);
+
+  if (currentLine) {
+    lines.push(currentLine);
+  }
+
   return lines;
 }
 
-// 1. QUIZ NOTICE GENERATOR
-export async function generateQuizNoticePdf(data: QuizNoticeData): Promise<Uint8Array> {
-  const templatePath = getTemplatePath("quiz_notice_template.pdf");
-  const templateBytes = fs.readFileSync(templatePath);
-  const doc = await PDFDocument.load(templateBytes);
-  const page = doc.getPages()[0];
-  const { width, height } = page.getSize();
+function drawCentered(
+  page: PDFPage,
+  text: string,
+  font: PDFFont,
+  size: number,
+  y: number,
+  color: ReturnType<typeof rgb>,
+  maxWidth = PAGE_WIDTH - 70
+) {
+  const line = shortText(text, 90);
+  const width = font.widthOfTextAtSize(line, size);
 
-  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
-
-  // Cover placeholder "QUIZ TOPIC" (top ~485) and "WEEK NO." (top ~590)
-  // Dimensions: x=60 to 535, top=465 to 645 -> y in pdf-lib = (height - 645) to (height - 465)
-  const coverY = height - 645;
-  const coverH = 180;
-  page.drawRectangle({
-    x: 60,
-    y: coverY,
-    width: width - 120,
-    height: coverH,
-    color: rgb(0.015, 0.047, 0.17), // Deep navy matching card
+  page.drawText(line, {
+    x: Math.max(30, (PAGE_WIDTH - width) / 2),
+    y,
+    size,
+    font,
+    color,
+    maxWidth,
   });
-
-  // Draw Quiz Name (centered, wrapped if needed)
-  const quizTitle = (data.quizName || "WEEKLY QUIZ").toUpperCase();
-  const titleSize = quizTitle.length > 35 ? 20 : 24;
-  const titleLines = wrapText(quizTitle, fontBold, titleSize, width - 140);
-  let curY = height - 510;
-  for (const line of titleLines) {
-    const lineW = fontBold.widthOfTextAtSize(line, titleSize);
-    page.drawText(line, {
-      x: (width - lineW) / 2,
-      y: curY,
-      size: titleSize,
-      font: fontBold,
-      color: rgb(0.98, 0.85, 0.37), // Golden accent
-    });
-    curY -= titleSize + 6;
-  }
-
-  // Draw optional Additional Content
-  if (data.additionalContent && data.additionalContent.trim()) {
-    const noteSize = 13;
-    const noteLines = wrapText(data.additionalContent.trim(), fontRegular, noteSize, width - 150);
-    curY -= 8;
-    for (const nline of noteLines.slice(0, 3)) {
-      const nw = fontRegular.widthOfTextAtSize(nline, noteSize);
-      page.drawText(nline, {
-        x: (width - nw) / 2,
-        y: curY,
-        size: noteSize,
-        font: fontRegular,
-        color: rgb(0.85, 0.92, 1.0),
-      });
-      curY -= noteSize + 4;
-    }
-  }
-
-  // Cover placeholder link at top ~730 to 765
-  const linkCoverY = height - 765;
-  page.drawRectangle({
-    x: 50,
-    y: linkCoverY,
-    width: width - 100,
-    height: 35,
-    color: rgb(0.0, 0.035, 0.15),
-  });
-
-  // Draw actual Quiz Link
-  const linkText = (data.quizLink || "https://microsoft-campus-club-webpage.vercel.app/students-corner").trim();
-  const linkSize = linkText.length > 50 ? 10 : 12;
-  const linkW = fontBold.widthOfTextAtSize(linkText, linkSize);
-  page.drawText(linkText, {
-    x: Math.max(55, (width - linkW) / 2),
-    y: height - 752,
-    size: linkSize,
-    font: fontBold,
-    color: rgb(0.13, 0.83, 0.93), // Cyan
-  });
-
-  return await doc.save();
 }
 
-// 2. EVENT NOTICE GENERATOR
-export async function generateEventNoticePdf(data: EventNoticeData): Promise<Uint8Array> {
-  const templatePath = getTemplatePath("event_notice_template.pdf");
-  const templateBytes = fs.readFileSync(templatePath);
-  const doc = await PDFDocument.load(templateBytes);
-  const page = doc.getPages()[0];
-  const { width, height } = page.getSize();
+function drawCenteredWrapped(
+  page: PDFPage,
+  text: string,
+  font: PDFFont,
+  size: number,
+  startY: number,
+  color: ReturnType<typeof rgb>,
+  maxWidth: number,
+  lineGap = 1.18,
+  maxLines = 3
+): number {
+  const lines = wrapText(text, font, size, maxWidth).slice(0, maxLines);
+  let y = startY;
 
-  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
+  for (const line of lines) {
+    const width = font.widthOfTextAtSize(line, size);
 
-  // 1. Cover and draw EVENT NAME (top ~480 to 600)
-  page.drawRectangle({
-    x: 180,
-    y: height - 605,
-    width: width - 360,
-    height: 120,
-    color: rgb(0.40, 0.63, 0.60), // Teal background matching template
-  });
-  const eventName = (data.eventName || "EVENT NAME").toUpperCase();
-  const eventNameSize = eventName.length > 30 ? 32 : 40;
-  const nameLines = wrapText(eventName, fontBold, eventNameSize, width - 400);
-  let evY = height - 525;
-  for (const line of nameLines) {
-    const lw = fontBold.widthOfTextAtSize(line, eventNameSize);
     page.drawText(line, {
-      x: (width - lw) / 2,
-      y: evY,
-      size: eventNameSize,
-      font: fontBold,
-      color: rgb(1.0, 1.0, 1.0),
+      x: Math.max(28, (PAGE_WIDTH - width) / 2),
+      y,
+      size,
+      font,
+      color,
     });
-    evY -= eventNameSize + 6;
+
+    y -= size * lineGap;
   }
 
-  // 2. Cover & draw Date (top ~865 to 915)
-  page.drawRectangle({
-    x: 350,
-    y: height - 915,
-    width: width - 700,
-    height: 48,
-    color: rgb(0.56, 0.73, 0.70),
+  return y;
+}
+
+function drawLine(
+  page: PDFPage,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  color: ReturnType<typeof rgb>,
+  thickness = 1,
+  opacity = 1
+) {
+  page.drawLine({
+    start: { x: x1, y: y1 },
+    end: { x: x2, y: y2 },
+    color,
+    thickness,
+    opacity,
   });
-  const dateStr = `Date: ${data.date || "TBA"}`;
-  const dateW = fontBold.widthOfTextAtSize(dateStr, 24);
-  page.drawText(dateStr, {
-    x: (width - dateW) / 2,
-    y: height - 900,
-    size: 24,
-    font: fontBold,
-    color: rgb(0.05, 0.18, 0.16),
+}
+
+function drawNeonBackdrop(page: PDFPage, accent: ReturnType<typeof rgb>) {
+  page.drawRectangle({
+    x: 0,
+    y: 0,
+    width: PAGE_WIDTH,
+    height: PAGE_HEIGHT,
+    color: rgb(0.015, 0.025, 0.1),
   });
 
-  // 3. Cover & draw Time (top ~918 to 960)
-  page.drawRectangle({
-    x: 350,
-    y: height - 960,
-    width: width - 700,
-    height: 42,
-    color: rgb(0.58, 0.74, 0.72),
-  });
-  const timeStr = `Time: ${data.time || "TBA"}`;
-  const timeW = fontBold.widthOfTextAtSize(timeStr, 22);
-  page.drawText(timeStr, {
-    x: (width - timeW) / 2,
-    y: height - 948,
-    size: 22,
-    font: fontBold,
-    color: rgb(0.05, 0.18, 0.16),
+  page.drawCircle({
+    x: 95,
+    y: 470,
+    size: 155,
+    color: accent,
+    opacity: 0.08,
   });
 
-  // 4. Cover & draw Venue (top ~962 to 1010)
-  page.drawRectangle({
-    x: 300,
-    y: height - 1010,
-    width: width - 600,
-    height: 46,
-    color: rgb(0.60, 0.75, 0.73),
-  });
-  const venueStr = `Venue: ${data.venue || "TBA"}`;
-  const venueW = fontBold.widthOfTextAtSize(venueStr, 24);
-  page.drawText(venueStr, {
-    x: (width - venueW) / 2,
-    y: height - 998,
-    size: 24,
-    font: fontBold,
-    color: rgb(0.05, 0.18, 0.16),
+  page.drawCircle({
+    x: 535,
+    y: 260,
+    size: 190,
+    color: rgb(0.44, 0.08, 0.8),
+    opacity: 0.1,
   });
 
-  // 5. Presenters list (top ~ 1080 to 1270)
-  // Cover presenters placeholder area
+  for (let offset = -120; offset < 650; offset += 38) {
+    drawLine(page, offset, 0, offset + 260, PAGE_HEIGHT, accent, 0.45, 0.2);
+  }
+
   page.drawRectangle({
-    x: 250,
-    y: height - 1280,
-    width: width - 500,
-    height: 190,
-    color: rgb(0.64, 0.78, 0.76),
+    x: 18,
+    y: 18,
+    width: PAGE_WIDTH - 36,
+    height: PAGE_HEIGHT - 36,
+    borderColor: accent,
+    borderWidth: 1.2,
+    opacity: 0.7,
   });
-  const presentersList: string[] = Array.isArray(data.presenters)
+}
+
+function drawTealBackdrop(page: PDFPage) {
+  page.drawRectangle({
+    x: 0,
+    y: 0,
+    width: PAGE_WIDTH,
+    height: PAGE_HEIGHT,
+    color: rgb(0.06, 0.38, 0.36),
+  });
+
+  page.drawCircle({
+    x: 105,
+    y: 290,
+    size: 220,
+    color: rgb(0.6, 0.95, 0.92),
+    opacity: 0.1,
+  });
+
+  page.drawCircle({
+    x: 520,
+    y: 560,
+    size: 190,
+    color: rgb(0.1, 0.9, 0.95),
+    opacity: 0.1,
+  });
+
+  for (let x = 30; x < PAGE_WIDTH; x += 26) {
+    for (let y = 70; y < PAGE_HEIGHT - 120; y += 26) {
+      page.drawCircle({
+        x,
+        y,
+        size: 0.7,
+        color: rgb(0.85, 1, 1),
+        opacity: 0.18,
+      });
+    }
+  }
+}
+
+function drawLightTechBackdrop(page: PDFPage) {
+  page.drawRectangle({
+    x: 0,
+    y: 0,
+    width: PAGE_WIDTH,
+    height: PAGE_HEIGHT,
+    color: rgb(0.91, 0.96, 1),
+  });
+
+  page.drawCircle({
+    x: 510,
+    y: 630,
+    size: 220,
+    color: rgb(0.68, 0.38, 0.92),
+    opacity: 0.12,
+  });
+
+  page.drawCircle({
+    x: 70,
+    y: 220,
+    size: 200,
+    color: rgb(0.1, 0.7, 0.9),
+    opacity: 0.09,
+  });
+
+  for (let x = -120; x < PAGE_WIDTH; x += 48) {
+    drawLine(page, x, 0, x + 330, PAGE_HEIGHT, rgb(0.2, 0.45, 0.72), 0.5, 0.17);
+  }
+
+  page.drawRectangle({
+    x: 18,
+    y: 18,
+    width: PAGE_WIDTH - 36,
+    height: PAGE_HEIGHT - 36,
+    borderColor: rgb(0.2, 0.45, 0.72),
+    borderWidth: 1.1,
+    opacity: 0.5,
+  });
+}
+
+function drawHeader(
+  page: PDFPage,
+  fonts: NoticeFonts,
+  logo: PDFImage | null,
+  dark: boolean
+) {
+  const primary = dark ? rgb(1, 1, 1) : rgb(0.03, 0.12, 0.25);
+  const secondary = dark ? rgb(0.2, 0.95, 1) : rgb(0, 0.32, 0.62);
+
+  if (logo) {
+    page.drawImage(logo, {
+      x: 38,
+      y: PAGE_HEIGHT - 92,
+      width: 48,
+      height: 48,
+    });
+  }
+
+  page.drawText("MEPCO SCHLENK ENGINEERING COLLEGE", {
+    x: 96,
+    y: PAGE_HEIGHT - 55,
+    size: 12,
+    font: fonts.sansBold,
+    color: primary,
+  });
+
+  page.drawText("(AUTONOMOUS), SIVAKASI", {
+    x: 96,
+    y: PAGE_HEIGHT - 70,
+    size: 10,
+    font: fonts.sansBold,
+    color: primary,
+  });
+
+  page.drawText("MICROSOFT CAMPUS CLUB", {
+    x: 96,
+    y: PAGE_HEIGHT - 88,
+    size: 9.5,
+    font: fonts.sansBold,
+    color: secondary,
+  });
+
+  drawLine(page, 38, PAGE_HEIGHT - 104, PAGE_WIDTH - 38, PAGE_HEIGHT - 104, secondary, 1, 0.55);
+}
+
+function drawFooter(page: PDFPage, fonts: NoticeFonts, text: string, dark: boolean) {
+  const color = dark ? rgb(0.8, 0.9, 1) : rgb(0.06, 0.22, 0.35);
+
+  drawLine(page, 40, 48, PAGE_WIDTH - 40, 48, color, 0.7, 0.4);
+  drawCentered(page, text, fonts.sansBold, 8.5, 31, color);
+}
+
+async function createNoticeDocument() {
+  const document = await PDFDocument.create();
+  const fonts = await loadFonts(document);
+  const logo = await loadLogo(document);
+
+  return { document, fonts, logo };
+}
+
+function drawQuizPage(
+  page: PDFPage,
+  fonts: NoticeFonts,
+  logo: PDFImage | null,
+  quizName: string
+) {
+  const cyan = rgb(0.02, 0.84, 1);
+  const lime = rgb(0.64, 1, 0.02);
+
+  drawNeonBackdrop(page, cyan);
+  drawHeader(page, fonts, logo, true);
+
+  drawCentered(page, "WEEKLY", fonts.display, 70, 620, cyan);
+  drawCentered(page, "QUIZ", fonts.display, 92, 540, lime);
+  drawCentered(page, "THINK FAST. LEARN MORE. LEVEL UP.", fonts.sansBold, 12, 500, rgb(0.9, 1, 1));
+
+  page.drawRectangle({
+    x: 55,
+    y: 265,
+    width: PAGE_WIDTH - 110,
+    height: 180,
+    borderColor: rgb(0.3, 0.95, 1),
+    borderWidth: 2,
+    opacity: 0.9,
+  });
+
+  page.drawCircle({
+    x: 145,
+    y: 355,
+    size: 58,
+    borderColor: rgb(0.35, 0.95, 1),
+    borderWidth: 3,
+    opacity: 0.85,
+  });
+
+  page.drawText("?", {
+    x: 118,
+    y: 318,
+    size: 98,
+    font: fonts.display,
+    color: rgb(0.35, 0.95, 1),
+  });
+
+  drawCenteredWrapped(
+    page,
+    quizName || "QUIZ TOPIC",
+    fonts.eventDisplay,
+    31,
+    382,
+    rgb(1, 1, 1),
+    300,
+    1.1,
+    3
+  );
+
+  page.drawRectangle({
+    x: 75,
+    y: 105,
+    width: PAGE_WIDTH - 150,
+    height: 58,
+    borderColor: lime,
+    borderWidth: 1.4,
+    opacity: 0.9,
+  });
+
+  drawCentered(page, "JOIN THE CHALLENGE", fonts.sansBold, 15, 137, lime);
+  drawCentered(page, "microsoft-campus-club-webpage.vercel.app/students-corner", fonts.sansBold, 7.5, 119, cyan);
+
+  drawFooter(page, fonts, "Every week. A new challenge.", true);
+}
+
+export async function generateQuizNoticePdf(data: QuizNoticeData): Promise<Uint8Array> {
+  const { document, fonts, logo } = await createNoticeDocument();
+  const page = document.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+
+  drawQuizPage(page, fonts, logo, data.quizName);
+  return document.save();
+}
+
+function drawEventPage(
+  page: PDFPage,
+  fonts: NoticeFonts,
+  logo: PDFImage | null,
+  data: EventNoticeData
+) {
+  drawTealBackdrop(page);
+  drawHeader(page, fonts, logo, true);
+
+  let y = drawCenteredWrapped(
+    page,
+    data.eventName || "EVENT NAME",
+    fonts.eventDisplay,
+    38,
+    610,
+    rgb(1, 1, 1),
+    490,
+    1.05,
+    3
+  );
+
+  drawCentered(page, "EXPLORE. CONNECT. CONQUER.", fonts.sansBold, 13, y - 12, rgb(0.8, 1, 1));
+  y -= 85;
+
+  drawCentered(page, `EVENT DATE: ${safeText(data.date || "TBA")}`, fonts.sansBold, 15, y, rgb(1, 1, 1));
+  drawCentered(page, safeText(data.time || "TBA"), fonts.sansBold, 13, y - 22, rgb(0.82, 1, 1));
+  drawCentered(page, `EVENT VENUE: ${safeText(data.venue || "TBA")}`, fonts.sansBold, 14, y - 48, rgb(1, 1, 1));
+
+  y -= 110;
+  drawCentered(page, "PRESENTERS", fonts.sansBold, 17, y, rgb(0.82, 1, 1));
+  y -= 26;
+
+  const presenters = Array.isArray(data.presenters)
     ? data.presenters
     : String(data.presenters || "")
         .split(/[,;\n]+/)
-        .map((s) => s.trim())
+        .map((presenter) => presenter.trim())
         .filter(Boolean);
 
-  let presY = height - 1115;
-  const pSize = presentersList.length > 3 ? 20 : 23;
-  for (const pres of presentersList.slice(0, 5)) {
-    const pw = fontBold.widthOfTextAtSize(pres, pSize);
-    page.drawText(pres, {
-      x: (width - pw) / 2,
-      y: presY,
-      size: pSize,
-      font: fontBold,
-      color: rgb(0.04, 0.15, 0.14),
-    });
-    presY -= pSize + 10;
+  for (const presenter of presenters.slice(0, 6)) {
+    drawCentered(page, presenter, fonts.sansBold, 15, y, rgb(1, 1, 1));
+    y -= 22;
   }
 
-  // 6. Cover & draw Extra Content (top ~1320 to 1420)
-  page.drawRectangle({
-    x: 200,
-    y: height - 1420,
-    width: width - 400,
-    height: 90,
-    color: rgb(0.38, 0.62, 0.58),
-  });
-  if (data.additionalContent && data.additionalContent.trim()) {
-    const exLines = wrapText(data.additionalContent.trim(), fontRegular, 19, width - 450);
-    let exY = height - 1350;
-    for (const eline of exLines.slice(0, 2)) {
-      const ew = fontRegular.widthOfTextAtSize(eline, 19);
-      page.drawText(eline, {
-        x: (width - ew) / 2,
-        y: exY,
-        size: 19,
-        font: fontRegular,
-        color: rgb(1.0, 1.0, 1.0),
-      });
-      exY -= 25;
-    }
+  const extra = safeText(data.additionalContent);
+  if (extra) {
+    drawCenteredWrapped(page, extra, fonts.sans, 12, 175, rgb(0.94, 1, 1), 470, 1.25, 3);
   }
 
-  return await doc.save();
+  drawFooter(page, fonts, "Think fast. Play smart. Conquer TechVerse.", true);
 }
 
-// 3. QUIZ WINNERS NOTICE GENERATOR
-export async function generateQuizWinnersNoticePdf(data: QuizWinnersNoticeData): Promise<Uint8Array> {
-  const templatePath = getTemplatePath("quiz_winners_notice_template.pdf");
-  const templateBytes = fs.readFileSync(templatePath);
-  const doc = await PDFDocument.load(templateBytes);
-  const page = doc.getPages()[0];
-  const { width, height } = page.getSize();
+export async function generateEventNoticePdf(data: EventNoticeData): Promise<Uint8Array> {
+  const { document, fonts, logo } = await createNoticeDocument();
+  const page = document.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
 
-  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
-
-  // Card interior is from top ~ 560 to 1550 (y: height - 1550 to height - 560)
-  // Fill the main content card with dark purple/navy gradient base
-  page.drawRectangle({
-    x: 120,
-    y: height - 1560,
-    width: width - 240,
-    height: 970,
-    color: rgb(0.04, 0.02, 0.13), // Deep royal purple/navy
-    opacity: 0.94,
-  });
-
-  // Decorative border
-  page.drawRectangle({
-    x: 130,
-    y: height - 1550,
-    width: width - 260,
-    height: 950,
-    borderColor: rgb(0.85, 0.70, 0.35), // Gold border
-    borderWidth: 2,
-  });
-
-  // Draw Quiz Name
-  const quizTitle = (data.quizName || "WEEKLY QUIZ").toUpperCase();
-  const qLines = wrapText(quizTitle, fontBold, 34, width - 320);
-  let qY = height - 630;
-  for (const ql of qLines) {
-    const qw = fontBold.widthOfTextAtSize(ql, 34);
-    page.drawText(ql, {
-      x: (width - qw) / 2,
-      y: qY,
-      size: 34,
-      font: fontBold,
-      color: rgb(0.98, 0.84, 0.35), // Bright Gold
-    });
-    qY -= 42;
-  }
-
-  // Subheader banner
-  const subBanner = "WINNERS OF THE COMPETITION";
-  const subw = fontBold.widthOfTextAtSize(subBanner, 18);
-  page.drawText(subBanner, {
-    x: (width - subw) / 2,
-    y: qY - 10,
-    size: 18,
-    font: fontBold,
-    color: rgb(0.70, 0.85, 1.0),
-  });
-
-  // Render Winners List dynamically without serial numbers
-  const winners = Array.isArray(data.winners) ? data.winners : [];
-  let winY = qY - 60;
-  const count = winners.length;
-  const itemGap = count > 6 ? 68 : count > 4 ? 85 : 105;
-
-  for (let i = 0; i < winners.length; i++) {
-    const w = winners[i];
-    if (winY < height - 1530) break; // Don't overflow bottom
-
-    // Winner card container
-    page.drawRectangle({
-      x: 160,
-      y: winY - (itemGap - 25),
-      width: width - 320,
-      height: itemGap - 15,
-      color: rgb(0.11, 0.07, 0.26),
-      borderColor: rgb(0.35, 0.25, 0.60),
-      borderWidth: 1,
-    });
-
-    // Star badge representation using clean geometry
-    page.drawCircle({
-      x: 195,
-      y: winY - 14,
-      size: 7,
-      color: rgb(0.98, 0.84, 0.35),
-    });
-    page.drawCircle({
-      x: 195,
-      y: winY - 14,
-      size: 4,
-      color: rgb(0.11, 0.07, 0.26),
-    });
-
-    // Winner Name (Bold, prominent)
-    const nameStr = (w.name || "Student Name").trim();
-    const nameSize = count > 6 ? 23 : 26;
-    page.drawText(nameStr, {
-      x: 225,
-      y: winY - 12,
-      size: nameSize,
-      font: fontBold,
-      color: rgb(1.0, 1.0, 1.0),
-    });
-
-    // Year & Department (NO serial numbers!)
-    const deptStr = [w.year ? `${w.year} Year` : null, w.department || null]
-      .filter(Boolean)
-      .join(" — ");
-    const deptSize = count > 6 ? 16 : 18;
-    if (deptStr) {
-      page.drawText(deptStr, {
-        x: 225,
-        y: winY - 12 - deptSize - 6,
-        size: deptSize,
-        font: fontRegular,
-        color: rgb(0.40, 0.85, 0.95), // Cyan/light blue
-      });
-    }
-
-    winY -= itemGap;
-  }
-
-  return await doc.save();
+  drawEventPage(page, fonts, logo, data);
+  return document.save();
 }
 
-// 4. ACTIVE PARTICIPANTS NOTICE GENERATOR
-export async function generateActiveParticipantsNoticePdf(data: ActiveParticipantsNoticeData): Promise<Uint8Array> {
-  const templatePath = getTemplatePath("active_participants_notice_template.pdf");
-  const templateBytes = fs.readFileSync(templatePath);
-  const doc = await PDFDocument.load(templateBytes);
-  const page = doc.getPages()[0];
-  const { width, height } = page.getSize();
+function drawWinnersPage(
+  page: PDFPage,
+  fonts: NoticeFonts,
+  logo: PDFImage | null,
+  quizName: string,
+  winners: WinnerItem[],
+  pageNumber: number,
+  totalPages: number,
+  additionalContent?: string
+) {
+  const gold = rgb(1, 0.72, 0.2);
+  const cyan = rgb(0.35, 0.9, 1);
 
-  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
+  drawNeonBackdrop(page, rgb(0.65, 0.28, 1));
+  drawHeader(page, fonts, logo, true);
 
-  // Cover placeholder "EVENT NAME" at top ~ 135 to 155
-  page.drawRectangle({
-    x: 40,
-    y: height - 158,
-    width: width - 80,
-    height: 24,
-    color: rgb(0.85, 0.89, 0.94),
-  });
+  drawCentered(page, "QUIZ WINNERS", fonts.display, 56, 625, gold);
+  drawCenteredWrapped(page, quizName || "WEEKLY QUIZ", fonts.eventDisplay, 22, 578, rgb(1, 1, 1), 460, 1.1, 2);
 
-  // Draw Activity Name
-  const actName = (data.activityName || "ACTIVITY / EVENT").toUpperCase();
-  const actSize = actName.length > 25 ? 11 : 13;
-  const actLines = wrapText(actName, fontBold, actSize, width - 80);
-  let aY = height - 148;
-  for (const aline of actLines.slice(0, 2)) {
-    const aw = fontBold.widthOfTextAtSize(aline, actSize);
-    page.drawText(aline, {
-      x: (width - aw) / 2,
-      y: aY,
-      size: actSize,
-      font: fontBold,
-      color: rgb(0.04, 0.16, 0.38), // Navy
-    });
-    aY -= actSize + 3;
-  }
+  drawLine(page, 55, 545, PAGE_WIDTH - 55, 545, gold, 1.2, 0.75);
 
-  // Cover placeholder content & draw Participants List from top ~ 168 to 380
-  const partAreaH = 210;
-  page.drawRectangle({
-    x: 25,
-    y: height - 382,
-    width: width - 50,
-    height: partAreaH,
-    color: rgb(0.88, 0.91, 0.96),
-    borderColor: rgb(0.70, 0.78, 0.90),
-    borderWidth: 1,
-  });
+  let y = 512;
 
-  const participants = Array.isArray(data.participants) ? data.participants : [];
-  let pY = height - 188;
-  const pCount = participants.length;
-  const rowH = pCount > 6 ? 26 : pCount > 4 ? 34 : 42;
-
-  for (let i = 0; i < participants.length; i++) {
-    const p = participants[i];
-    if (pY < height - 375) break;
-
-    // Bullet dot
+  for (const winner of winners) {
     page.drawCircle({
-      x: 38,
-      y: pY - 2,
-      size: 2.5,
-      color: rgb(0.0, 0.47, 0.83), // MCC Blue
+      x: 65,
+      y: y + 4,
+      size: 3.5,
+      color: gold,
     });
 
-    // Name (Bold)
-    const nameStr = (p.name || "Student Name").trim();
-    const nameSize = pCount > 6 ? 9 : 10.5;
-    page.drawText(nameStr, {
-      x: 48,
-      y: pY,
-      size: nameSize,
-      font: fontBold,
-      color: rgb(0.04, 0.12, 0.25),
+    page.drawText(shortText(winner.name || "Student Name", 34), {
+      x: 82,
+      y,
+      size: 15,
+      font: fonts.serifBold,
+      color: rgb(1, 1, 1),
     });
 
-    // Year & Dept (NO serial numbers!)
-    const deptStr = [p.year ? `${p.year} Yr` : null, p.department || null]
-      .filter(Boolean)
-      .join(" — ");
-    const deptSize = pCount > 6 ? 7.5 : 8.5;
-    if (deptStr) {
-      page.drawText(deptStr, {
-        x: 48,
-        y: pY - deptSize - 3,
-        size: deptSize,
-        font: fontRegular,
-        color: rgb(0.15, 0.35, 0.55),
-      });
-    }
+    const affiliation = `${formatYear(winner.year)} - ${safeText(winner.department)}`;
+    page.drawText(shortText(affiliation, 28), {
+      x: 355,
+      y: y + 1,
+      size: 10.5,
+      font: fonts.sansBold,
+      color: cyan,
+    });
 
-    pY -= rowH;
+    drawLine(page, 60, y - 9, PAGE_WIDTH - 60, y - 9, rgb(0.85, 0.75, 1), 0.45, 0.38);
+    y -= 31;
   }
 
-  // Cover & draw "ANY OTHER CONTENT" at top ~ 388 to 412
-  page.drawRectangle({
-    x: 30,
-    y: height - 414,
-    width: width - 60,
-    height: 24,
-    color: rgb(0.83, 0.80, 0.90),
-  });
-  if (data.additionalContent && data.additionalContent.trim()) {
-    const extra = data.additionalContent.trim();
-    const exW = fontRegular.widthOfTextAtSize(extra, 7.5);
-    page.drawText(extra, {
-      x: Math.max(32, (width - exW) / 2),
-      y: height - 404,
-      size: 7.5,
-      font: fontRegular,
-      color: rgb(0.10, 0.15, 0.35),
-    });
+  if (pageNumber === totalPages && safeText(additionalContent)) {
+    drawCenteredWrapped(
+      page,
+      safeText(additionalContent),
+      fonts.script,
+      17,
+      112,
+      rgb(1, 0.9, 0.55),
+      470,
+      1.1,
+      2
+    );
   }
 
-  return await doc.save();
-}
-
-// 5. PLACEMENT QUESTIONS NOTICE GENERATOR
-export async function generatePlacementNoticePdf(data: PlacementNoticeData): Promise<Uint8Array> {
-  const templatePath = getTemplatePath("placement_notice_template.pdf");
-  const templateBytes = fs.readFileSync(templatePath);
-  const doc = await PDFDocument.load(templateBytes);
-  const page = doc.getPages()[0];
-  const { width, height } = page.getSize();
-
-  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
-
-  // 1. Cover & draw Activity Name (top ~ 178 to 215)
-  page.drawRectangle({
-    x: 20,
-    y: height - 215,
-    width: width - 40,
-    height: 38,
-    color: rgb(0.005, 0.165, 0.37), // Dark navy blue
-  });
-  const actName = (data.activityName || "PLACEMENT TRAINING").toUpperCase();
-  const actSize = actName.length > 25 ? 12 : 14;
-  const actLines = wrapText(actName, fontBold, actSize, width - 50);
-  let plY = height - 195;
-  for (const line of actLines) {
-    const lw = fontBold.widthOfTextAtSize(line, actSize);
-    page.drawText(line, {
-      x: (width - lw) / 2,
-      y: plY,
-      size: actSize,
-      font: fontBold,
-      color: rgb(0.35, 0.95, 1.0), // Bright Cyan
-    });
-    plY -= actSize + 3;
-  }
-
-  // 2. Cover & draw Link (top ~ 248 to 280)
-  page.drawRectangle({
-    x: 35,
-    y: height - 280,
-    width: width - 70,
-    height: 32,
-    color: rgb(0.31, 0.86, 0.92), // Cyan banner
-  });
-  const linkText = (data.link || "https://microsoft-campus-club-webpage.vercel.app/students-corner").trim();
-  const linkSize = linkText.length > 40 ? 7.5 : 8.5;
-  const linkLines = wrapText(linkText, fontBold, linkSize, width - 80);
-  let lkY = height - 263;
-  for (const lk of linkLines.slice(0, 2)) {
-    const lkw = fontBold.widthOfTextAtSize(lk, linkSize);
-    page.drawText(lk, {
-      x: (width - lkw) / 2,
-      y: lkY,
-      size: linkSize,
-      font: fontBold,
-      color: rgb(0.005, 0.12, 0.28), // Dark navy text
-    });
-    lkY -= linkSize + 2;
-  }
-
-  // 3. Cover & draw Additional Content (top ~ 348 to 395)
-  page.drawRectangle({
-    x: 25,
-    y: height - 395,
-    width: width - 50,
-    height: 48,
-    color: rgb(0.0, 0.118, 0.267),
-  });
-  const extraText = (
-    data.additionalContent && data.additionalContent.trim()
-      ? data.additionalContent.trim()
-      : "Empower Yourself with Knowledge! Gain experience on company-level questions."
+  drawFooter(
+    page,
+    fonts,
+    pageNumber === totalPages ? "Congratulations to all participants!" : `Quiz winners - Page ${pageNumber} of ${totalPages}`,
+    true
   );
-  const extraLines = wrapText(extraText, fontRegular, 8.5, width - 60);
-  let exY = height - 365;
-  for (const eline of extraLines.slice(0, 3)) {
-    const ew = fontRegular.widthOfTextAtSize(eline, 8.5);
-    page.drawText(eline, {
-      x: (width - ew) / 2,
-      y: exY,
-      size: 8.5,
-      font: fontRegular,
-      color: rgb(0.90, 0.95, 1.0),
-    });
-    exY -= 11;
-  }
-
-  return await doc.save();
 }
 
-// Master dispatcher function
+export async function generateQuizWinnersNoticePdf(data: QuizWinnersNoticeData): Promise<Uint8Array> {
+  const { document, fonts, logo } = await createNoticeDocument();
+  const groups = splitIntoChunks(data.winners || [], 13);
+
+  groups.forEach((group, index) => {
+    const page = document.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+
+    drawWinnersPage(
+      page,
+      fonts,
+      logo,
+      data.quizName,
+      group,
+      index + 1,
+      groups.length,
+      data.additionalContent
+    );
+  });
+
+  return document.save();
+}
+
+function drawParticipantsPage(
+  page: PDFPage,
+  fonts: NoticeFonts,
+  logo: PDFImage | null,
+  activityName: string,
+  participants: ParticipantItem[],
+  pageNumber: number,
+  totalPages: number,
+  additionalContent?: string
+) {
+  const navy = rgb(0.03, 0.12, 0.28);
+  const blue = rgb(0.05, 0.42, 0.75);
+
+  drawLightTechBackdrop(page);
+  drawHeader(page, fonts, logo, false);
+
+  drawCentered(page, "ACTIVE PARTICIPANTS", fonts.serifDisplay, 30, 625, navy);
+  drawCenteredWrapped(page, activityName || "ACTIVITY NAME", fonts.eventDisplay, 22, 586, rgb(0.8, 0.06, 0.15), 470, 1.08, 2);
+
+  page.drawRectangle({
+    x: 42,
+    y: 150,
+    width: PAGE_WIDTH - 84,
+    height: 390,
+    color: rgb(1, 1, 1),
+    opacity: 0.16,
+    borderColor: navy,
+    borderWidth: 1.2,
+    borderOpacity: 0.55,
+  });
+
+  let y = 505;
+
+  for (const participant of participants) {
+    page.drawText(shortText(participant.name || "Student Name", 33), {
+      x: 70,
+      y,
+      size: 14,
+      font: fonts.serifBold,
+      color: navy,
+    });
+
+    const affiliation = `${formatYear(participant.year)} - ${safeText(participant.department)}`;
+    page.drawText(shortText(affiliation, 27), {
+      x: 350,
+      y: y + 1,
+      size: 10.5,
+      font: fonts.sansBold,
+      color: blue,
+    });
+
+    y -= 27;
+  }
+
+  if (pageNumber === totalPages && safeText(additionalContent)) {
+    drawCenteredWrapped(page, safeText(additionalContent), fonts.sansBold, 11.5, 112, navy, 460, 1.2, 2);
+  }
+
+  drawFooter(
+    page,
+    fonts,
+    pageNumber === totalPages
+      ? "Microsoft Campus Club - Student Recognition Notice"
+      : `Active participants - Page ${pageNumber} of ${totalPages}`,
+    false
+  );
+}
+
+export async function generateActiveParticipantsNoticePdf(
+  data: ActiveParticipantsNoticeData
+): Promise<Uint8Array> {
+  const { document, fonts, logo } = await createNoticeDocument();
+  const groups = splitIntoChunks(data.participants || [], 13);
+
+  groups.forEach((group, index) => {
+    const page = document.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+
+    drawParticipantsPage(
+      page,
+      fonts,
+      logo,
+      data.activityName,
+      group,
+      index + 1,
+      groups.length,
+      data.additionalContent
+    );
+  });
+
+  return document.save();
+}
+
+export async function generatePlacementNoticePdf(data: PlacementNoticeData): Promise<Uint8Array> {
+  const { document, fonts, logo } = await createNoticeDocument();
+  const page = document.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+  const cyan = rgb(0.1, 0.9, 1);
+  const lime = rgb(0.65, 1, 0.05);
+
+  drawNeonBackdrop(page, cyan);
+  drawHeader(page, fonts, logo, true);
+
+  drawCentered(page, "PLACEMENT", fonts.display, 63, 620, cyan);
+  drawCentered(page, "TRAINING", fonts.display, 63, 550, lime);
+
+  drawCenteredWrapped(
+    page,
+    data.activityName || "PLACEMENT PREPARATION",
+    fonts.eventDisplay,
+    30,
+    445,
+    rgb(1, 1, 1),
+    460,
+    1.1,
+    3
+  );
+
+  drawCenteredWrapped(
+    page,
+    data.additionalContent || "Empower yourself with practical company-level questions.",
+    fonts.sansBold,
+    14,
+    300,
+    rgb(0.9, 1, 1),
+    440,
+    1.2,
+    3
+  );
+
+  drawCentered(page, safeText(data.link), fonts.sansBold, 8.5, 150, cyan);
+  drawFooter(page, fonts, "Practice. Improve. Get placement-ready.", true);
+
+  return document.save();
+}
+
 export async function generateNoticePdf(
   noticeType: string,
-  contentData: any
+  contentData: Record<string, unknown>
 ): Promise<Uint8Array> {
   switch (noticeType) {
     case "QUIZ_NOTICE":
-      return await generateQuizNoticePdf(contentData);
+      return generateQuizNoticePdf(contentData as unknown as QuizNoticeData);
     case "EVENT_NOTICE":
-      return await generateEventNoticePdf(contentData);
+      return generateEventNoticePdf(contentData as unknown as EventNoticeData);
     case "QUIZ_WINNERS_NOTICE":
-      return await generateQuizWinnersNoticePdf(contentData);
+      return generateQuizWinnersNoticePdf(contentData as unknown as QuizWinnersNoticeData);
     case "ACTIVE_PARTICIPANTS_NOTICE":
-      return await generateActiveParticipantsNoticePdf(contentData);
+      return generateActiveParticipantsNoticePdf(contentData as unknown as ActiveParticipantsNoticeData);
     case "PLACEMENT_QUESTIONS_NOTICE":
-      return await generatePlacementNoticePdf(contentData);
+      return generatePlacementNoticePdf(contentData as unknown as PlacementNoticeData);
     default:
       throw new Error(`Unsupported notice type: ${noticeType}`);
   }
