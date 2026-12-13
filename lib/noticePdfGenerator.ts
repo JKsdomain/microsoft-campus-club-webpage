@@ -123,7 +123,7 @@ function drawCenteredWrapped(page: PDFPage, text: string, font: PDFFont, size: n
 function drawQuizNotice(page: PDFPage, fonts: NoticeFonts, data: QuizNoticeData) {
   // The supplied Weekly Quiz template already contains the card and Student Corner link.
   // Centre the topic in the open space to the right of the question-mark artwork.
-  drawCenteredWrapped(page, data.quizName || "QUIZ TOPIC", fonts.eventDisplay, 28, 292, rgb(1, 1, 1), 275, 2, 398, 1.15);
+  drawCenteredWrapped(page, data.quizName || "QUIZ TOPIC", fonts.eventDisplay, 34, 305, rgb(1, 1, 1), 285, 2, 398, 1.12);
 }
 
 function drawEventNotice(page: PDFPage, fonts: NoticeFonts, data: EventNoticeData) {
@@ -163,7 +163,7 @@ function drawParticipantsNotice(page: PDFPage, fonts: NoticeFonts, data: ActiveP
   // Use the one rounded list area already in active_participants_notice_template.pdf.
   // Keep the activity name between the static heading and the existing rounded list panel.
   drawCenteredWrapped(page, data.activityName || "EVENT NAME", fonts.eventDisplay, 17, 278, rgb(0.72, 0.02, 0.08), 205, 2, page.getWidth() / 2, 1.08);
-  let y = 264;
+  let y = 225;
   participants.forEach((participant) => {
     page.drawText(shortText(participant.name || "Student Name", 24), { x: 38, y, size: 11.6, font: fonts.serifBold, color: black });
     page.drawText(shortText(`${formatYear(participant.year)} - ${participant.department}`, 19), { x: 166, y: y + 1, size: 8.8, font: fonts.sansBold, color: blue });
