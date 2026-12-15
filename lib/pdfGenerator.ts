@@ -423,7 +423,7 @@ export interface HistoryQuestionsPDFData {
 }
 
 /**
- * Generates official Placement History Questions PDF with Microsoft Campus Club branding.
+ * Generates an official History Questions PDF with Microsoft Campus Club branding.
  */
 export async function generateHistoryQuestionsPDF(data: HistoryQuestionsPDFData): Promise<Buffer> {
   const pdfDoc = await PDFDocument.create();
@@ -441,6 +441,13 @@ export async function generateHistoryQuestionsPDF(data: HistoryQuestionsPDFData)
 
   const pageWidth = 595.28;
   const pageHeight = 841.89;
+  const archiveTitle = data.title || data.weekName || data.topic || "History Questions";
+
+  const getHeaderTitleSize = () => {
+    let size = 11;
+    while (size > 8 && fontBold.widthOfTextAtSize(archiveTitle, size) > 315) size -= 0.25;
+    return size;
+  };
 
   let currentPage = pdfDoc.addPage([pageWidth, pageHeight]);
   let currentY = pageHeight - 35;
@@ -484,10 +491,10 @@ export async function generateHistoryQuestionsPDF(data: HistoryQuestionsPDFData)
       color: rgb(0, 0.47, 0.83),
     });
 
-    page.drawText("PLACEMENT QUESTIONS - REVISION ARCHIVE", {
+    page.drawText(archiveTitle, {
       x: 95,
       y: pageHeight - 68,
-      size: 11,
+      size: getHeaderTitleSize(),
       font: fontBold,
       color: rgb(0.97, 0.98, 0.99),
     });
@@ -525,7 +532,7 @@ export async function generateHistoryQuestionsPDF(data: HistoryQuestionsPDFData)
     borderWidth: 1,
   });
 
-  currentPage.drawText(`Topic: ${data.title || data.weekName || "Placement Questions"}`, {
+  currentPage.drawText(`Topic: ${archiveTitle}`, {
     x: 45,
     y: currentY - 14,
     size: 10.5,
