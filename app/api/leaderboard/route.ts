@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { dbConnect } from "@/lib/db/dbConnect";
-import { LeaderboardWeek, TestAttempt, Admin, OfficeBearer, AuditLog } from "@/lib/db/models";
+import { LeaderboardWeek, TestAttempt, Admin, OfficeBearer, AuditLog, ProposalModel } from "@/lib/db/models";
 import { getAuthenticatedUser } from "@/lib/authHelper";
 
 type LeaderboardConfig = {
@@ -31,6 +31,18 @@ function getLeaderboardConfig(activityType?: string | null): LeaderboardConfig {
   };
 }
 
+async function getActivityTitle(config: LeaderboardConfig): Promise<string> {
+  if (config.dbType !== "GENERAL_QUIZ") return config.label;
+
+  const activeQuiz = await ProposalModel.findOne({
+    type: "GENERAL_QUIZ",
+    status: "APPROVED",
+    isActive: true,
+  }).sort({ reviewedAt: -1, createdAt: -1 });
+
+  return activeQuiz?.title || "General Quiz";
+}
+
 // GET /api/leaderboard
 // Returns a Placement or General Quiz leaderboard based on the optional ?type query parameter.
 export async function GET(req: Request) {
@@ -50,6 +62,7 @@ export async function GET(req: Request) {
 
     const isPublished = Boolean(weekDoc?.isPublished || weekDoc?.status === "PUBLISHED");
     const currentWeekNumber = weekDoc?.weekNumber || 1;
+    const activityTitle = weekDoc?.activityTitle || await getActivityTitle(config);
 
     // Calculate rankings from persisted attempts for the requested activity type.
     const attempts = await TestAttempt.find({
@@ -109,6 +122,7 @@ export async function GET(req: Request) {
         publishedByRole: null,
         weekNumber: currentWeekNumber,
         activityType: config.label,
+        activityTitle,
       });
     }
 
@@ -120,6 +134,7 @@ export async function GET(req: Request) {
       entries,
       weekNumber: currentWeekNumber,
       activityType: config.label,
+      activityTitle,
     });
   } catch (error: any) {
     console.error("❌ [API GET /leaderboard] Error:", error);
@@ -174,6 +189,7 @@ export async function POST(req: Request) {
 
     // 3. Handle Reset action
     if (action === "reset") {
+      const activityTitle = await getActivityTitle(config);
       let weekDoc = await LeaderboardWeek.findOne({
         activityType: { $in: [config.dbType, config.label] }
       }).sort({ weekNumber: -1, createdAt: -1 });
@@ -184,6 +200,7 @@ export async function POST(req: Request) {
       const newWeek = await LeaderboardWeek.create({
         weekNumber: newWeekNumber,
         activityType: config.dbType,
+        activityTitle,
         startDate: new Date(),
         endDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
         status: "UNPUBLISHED",
@@ -215,6 +232,7 @@ export async function POST(req: Request) {
         message: `${config.shortLabel} leaderboard reset for new round (Week ${newWeekNumber}).`,
         isPublished: false,
         weekNumber: newWeekNumber,
+        activityTitle,
       });
     }
 
@@ -227,6 +245,7 @@ export async function POST(req: Request) {
       weekDoc = new LeaderboardWeek({
         weekNumber: 1,
         activityType: config.dbType,
+        activityTitle: await getActivityTitle(config),
         startDate: new Date(),
         endDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       });
@@ -234,6 +253,9 @@ export async function POST(req: Request) {
 
     const wasPublished = weekDoc.isPublished;
     const isPub = action !== "unpublish";
+    if (config.dbType === "GENERAL_QUIZ") {
+      weekDoc.activityTitle = await getActivityTitle(config);
+    }
     weekDoc.isPublished = isPub;
     weekDoc.activityType = config.dbType;
     weekDoc.status = isPub ? "PUBLISHED" : "UNPUBLISHED";
@@ -273,6 +295,7 @@ export async function POST(req: Request) {
       publishedByRole: weekDoc.publishedByRole,
       weekNumber: weekDoc.weekNumber,
       activityType: config.label,
+      activityTitle: weekDoc.activityTitle || config.label,
     });
   } catch (error: any) {
     console.error("❌ [API POST /leaderboard] Error:", error);
