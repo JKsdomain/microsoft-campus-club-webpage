@@ -35,13 +35,14 @@ function normalizeQuestions(rawList: any[]): any[] {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { id, title, weekName, publishedDate, expiryDate, questions } = body;
+    const { id, title, weekName, topic, publishedDate, expiryDate, questions } = body;
 
     let targetQuestions = Array.isArray(questions) && questions.length > 0 ? normalizeQuestions(questions) : [];
 
     let pdfData = {
-      title: title || "Placement Preparation Questions",
-      weekName: weekName || "Placement Questions",
+      title: title || weekName || topic || "History Questions",
+      weekName: weekName || title || topic || "History Questions",
+      topic: topic || "History Questions",
       publishedDate: publishedDate || new Date().toISOString().split("T")[0],
       expiryDate,
       questions: targetQuestions.length > 0 ? targetQuestions : normalizeQuestions(ACTIVE_PLACEMENT_SET.questions),
@@ -71,9 +72,11 @@ export async function POST(req: Request) {
           const pubDate = prop.archivedAt || prop.reviewedAt || prop.submittedAt || prop.createdAt || new Date();
           const expDate = new Date(new Date(pubDate).getTime() + 30 * 24 * 60 * 60 * 1000);
 
+          const activityType = prop.type === "GENERAL_QUIZ" ? "General Quiz" : "Placement Questions";
           pdfData = {
-            title: prop.title || "Placement Questions",
-            weekName: prop.title || "Placement Questions",
+            title: prop.title || activityType,
+            weekName: prop.title || activityType,
+            topic: activityType,
             publishedDate: new Date(pubDate).toISOString().split("T")[0],
             expiryDate: new Date(expDate).toISOString().split("T")[0],
             questions: targetQuestions.length > 0 ? targetQuestions : normalizeQuestions(ACTIVE_PLACEMENT_SET.questions),
