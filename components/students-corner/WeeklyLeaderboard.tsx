@@ -27,6 +27,7 @@ interface WeeklyLeaderboardProps {
   weekNumber?: number;
   activityLabel?: string;
   responsibleLabel?: string;
+  activityTitle?: string;
 }
 
 export const WeeklyLeaderboard: React.FC<WeeklyLeaderboardProps> = ({
@@ -38,6 +39,7 @@ export const WeeklyLeaderboard: React.FC<WeeklyLeaderboardProps> = ({
   weekNumber = 1,
   activityLabel = "Placement Questions",
   responsibleLabel = "Placement Lead",
+  activityTitle,
 }) => {
   const leaderboardTitle = activityLabel === "General Quiz" ? "Quiz Winners Leaderboard" : "Placement Questions Leaderboard";
   const isQuizWinners = activityLabel === "General Quiz";
@@ -75,7 +77,9 @@ export const WeeklyLeaderboard: React.FC<WeeklyLeaderboardProps> = ({
             </h3>
           </div>
           <p className="text-xs text-[#CBD5E1]">
-            {isQuizWinners ? "Official MCC Weekly Quiz Rankings" : "Official MCC Placement Assessment Rankings"} • Week {weekNumber}
+            {isQuizWinners
+              ? `Official MCC Quiz Winners • ${activityTitle || "General Quiz"}`
+              : `Official MCC Placement Assessment Rankings • Week ${weekNumber}`}
             {publishedBy && (
               <span className="text-[#94A3B8] block mt-0.5">
                 Published by <strong className="text-white">{publishedBy}</strong> ({publishedByRole === "ADMIN" ? "Administrator" : responsibleLabel}){publishedAt ? ` • ${new Date(publishedAt).toLocaleDateString()}` : ""}
