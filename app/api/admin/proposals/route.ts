@@ -492,17 +492,20 @@ export async function PUT(req: Request) {
           },
         });
       } else {
-        // Archive any previous active proposal of the same type so only the newly approved proposal is active
-        await ProposalModel.updateMany(
-          { type: proposal.type, _id: { $ne: proposal._id }, status: "APPROVED", isActive: true },
-          {
-            $set: {
-              status: "ARCHIVED",
-              isActive: false,
-              archivedAt: new Date(),
-            },
-          }
-        );
+        // Feed Community is a chronological post stream, so every approved feed post stays live.
+        // Quizzes, placement sets, and technical games keep the single-active-item behaviour.
+        if (proposal.type !== "FEED") {
+          await ProposalModel.updateMany(
+            { type: proposal.type, _id: { $ne: proposal._id }, status: "APPROVED", isActive: true },
+            {
+              $set: {
+                status: "ARCHIVED",
+                isActive: false,
+                archivedAt: new Date(),
+              },
+            }
+          );
+        }
 
         const oldStatus = proposal.status;
         proposal.status = "APPROVED";
