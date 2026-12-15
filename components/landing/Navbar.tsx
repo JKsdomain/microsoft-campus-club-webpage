@@ -9,11 +9,11 @@ import { Button } from "../ui/Button";
 
 const NAV_ITEMS = [
   { label: "Home", href: "/" },
+  { label: "About Us", href: "https://mcc-about-us-page.vercel.app/" },
   { label: "Notice Board", href: "/#notice-board" },
   { label: "Students Corner", href: "/students-corner" },
   { label: "Technical Games", href: "https://technical-game-homepage.vercel.app/" },
   { label: "Announcements", href: "/announcements" },
-  { label: "About Us", href: "https://mcc-about-us-page.vercel.app/" },
 ];
 
 export const Navbar: React.FC = () => {
