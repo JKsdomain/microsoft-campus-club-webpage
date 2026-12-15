@@ -50,6 +50,7 @@ export const HistoryQuestions: React.FC = () => {
           id: set.id,
           title: set.title,
           weekName: set.weekName,
+          topic: set.topic,
           publishedDate: set.completedDate,
           expiryDate: (set as any).expiresAt,
           questions: set.questions,
