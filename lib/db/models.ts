@@ -385,6 +385,7 @@ const LeaderboardWeekSchema = new Schema(
   {
     weekNumber: { type: Number, default: 1 },
     activityType: { type: String, default: "ALL", index: true },
+    activityTitle: { type: String, default: "" },
     startDate: { type: Date, default: () => new Date(), index: true },
     endDate: { type: Date, default: () => new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), index: true },
     status: {
