@@ -39,6 +39,7 @@ type TabType =
   | "technical-games"
   | "feed"
   | "history"
+  | "quiz-winners"
   | "leaderboard"
   | "membership";
 
@@ -62,6 +63,7 @@ function StudentsCornerInner() {
         "general-quiz",
         "feed",
         "history",
+        "quiz-winners",
         "leaderboard",
         "membership",
       ].includes(tabParam)
@@ -82,6 +84,12 @@ function StudentsCornerInner() {
   const [leaderboardPublishedByRole, setLeaderboardPublishedByRole] = useState<string | null>(null);
   const [leaderboardPublishedAt, setLeaderboardPublishedAt] = useState<string | null>(null);
   const [leaderboardWeekNumber, setLeaderboardWeekNumber] = useState<number>(1);
+  const [quizWinnersPublished, setQuizWinnersPublished] = useState<boolean>(false);
+  const [quizWinnersEntries, setQuizWinnersEntries] = useState<any[]>([]);
+  const [quizWinnersPublishedBy, setQuizWinnersPublishedBy] = useState<string | null>(null);
+  const [quizWinnersPublishedByRole, setQuizWinnersPublishedByRole] = useState<string | null>(null);
+  const [quizWinnersPublishedAt, setQuizWinnersPublishedAt] = useState<string | null>(null);
+  const [quizWinnersWeekNumber, setQuizWinnersWeekNumber] = useState<number>(1);
 
   // Activity Availability State & Enforcement
   const [activityAvailability, setActivityAvailability] = useState<ActivityAvailabilityMap>(INITIAL_ACTIVITY_AVAILABILITY);
@@ -144,6 +152,23 @@ function StudentsCornerInner() {
     }
   };
 
+  const fetchQuizWinnersData = async () => {
+    try {
+      const res = await fetch("/api/leaderboard?type=General%20Quiz");
+      if (res.ok) {
+        const data = await res.json();
+        setQuizWinnersPublished(Boolean(data.isPublished));
+        setQuizWinnersEntries(data.entries || []);
+        setQuizWinnersPublishedBy(data.publishedBy || null);
+        setQuizWinnersPublishedByRole(data.publishedByRole || null);
+        setQuizWinnersPublishedAt(data.publishedAt || null);
+        setQuizWinnersWeekNumber(data.weekNumber || 1);
+      }
+    } catch (e) {
+      console.error("Failed to fetch quiz winners data", e);
+    }
+  };
+
   const formatTimelineDisplay = (dateStr?: string | null) => {
     if (!dateStr) return "";
     try {
@@ -157,6 +182,7 @@ function StudentsCornerInner() {
   React.useEffect(() => {
     fetchAvailability();
     fetchLeaderboardData();
+    fetchQuizWinnersData();
   }, [activeTab]);
 
   const [currentEventData, setCurrentEventData] = React.useState<{
@@ -288,6 +314,7 @@ function StudentsCornerInner() {
     { id: "technical-games", label: "Technical Games", icon: Gamepad2 },
     { id: "feed", label: "Feed", icon: Rss },
     { id: "history", label: "History Questions", icon: History },
+    { id: "quiz-winners", label: "Quiz Winners", icon: Trophy },
     { id: "leaderboard", label: "Placement Leaderboard", icon: Trophy },
     { id: "membership", label: "Membership Form", icon: FileText },
   ];
@@ -789,7 +816,21 @@ function StudentsCornerInner() {
         {/* TAB 6: HISTORY QUESTIONS */}
         {activeTab === "history" && <HistoryQuestions />}
 
-        {/* TAB 7: WEEKLY LEADERBOARD */}
+        {/* TAB 7: QUIZ WINNERS LEADERBOARD */}
+        {activeTab === "quiz-winners" && (
+          <WeeklyLeaderboard
+            isPublished={quizWinnersPublished}
+            entries={quizWinnersEntries}
+            publishedBy={quizWinnersPublishedBy}
+            publishedByRole={quizWinnersPublishedByRole}
+            publishedAt={quizWinnersPublishedAt}
+            weekNumber={quizWinnersWeekNumber}
+            activityLabel="General Quiz"
+            responsibleLabel="Quiz Lead"
+          />
+        )}
+
+        {/* TAB 8: PLACEMENT LEADERBOARD */}
         {activeTab === "leaderboard" && (
           <WeeklyLeaderboard
             isPublished={leaderboardPublished}
@@ -801,7 +842,7 @@ function StudentsCornerInner() {
           />
         )}
 
-        {/* TAB 8: MEMBERSHIP FORM */}
+        {/* TAB 9: MEMBERSHIP FORM */}
         {activeTab === "membership" && <MembershipForm />}
       </main>
 
