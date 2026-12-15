@@ -25,6 +25,8 @@ interface WeeklyLeaderboardProps {
   publishedByRole?: string | null;
   publishedAt?: string | null;
   weekNumber?: number;
+  activityLabel?: string;
+  responsibleLabel?: string;
 }
 
 export const WeeklyLeaderboard: React.FC<WeeklyLeaderboardProps> = ({
@@ -34,7 +36,12 @@ export const WeeklyLeaderboard: React.FC<WeeklyLeaderboardProps> = ({
   publishedByRole,
   publishedAt,
   weekNumber = 1,
+  activityLabel = "Placement Questions",
+  responsibleLabel = "Placement Lead",
 }) => {
+  const leaderboardTitle = activityLabel === "General Quiz" ? "Quiz Winners Leaderboard" : "Placement Questions Leaderboard";
+  const isQuizWinners = activityLabel === "General Quiz";
+
   if (!isPublished) {
     return (
       <div className="p-12 text-center rounded-2xl bg-[#0D1B2A] border border-white/10 max-w-xl mx-auto space-y-4 animate-fade-in shadow-2xl">
@@ -43,13 +50,13 @@ export const WeeklyLeaderboard: React.FC<WeeklyLeaderboardProps> = ({
         </div>
         <div className="space-y-1">
           <h3 className="text-xl font-bold text-[#F8FAFC]">
-            PLACEMENT QUESTIONS LEADERBOARD
+            {leaderboardTitle.toUpperCase()}
           </h3>
           <p className="text-sm font-semibold text-amber-400">
             Leaderboard will be available once it is published.
           </p>
           <p className="text-xs text-[#CBD5E1] pt-1">
-            Results are currently under evaluation. Please check back soon after the official rankings are published by the Administrator or Placement Office Bearer.
+            Results are currently under evaluation. Please check back soon after the official rankings are published by the Administrator or {responsibleLabel}.
           </p>
         </div>
       </div>
@@ -64,14 +71,14 @@ export const WeeklyLeaderboard: React.FC<WeeklyLeaderboardProps> = ({
           <div className="flex items-center space-x-2">
             <Trophy className="w-6 h-6 text-amber-400" />
             <h3 className="text-2xl font-bold text-[#F8FAFC] tracking-tight">
-              Placement Questions Leaderboard
+              {leaderboardTitle}
             </h3>
           </div>
           <p className="text-xs text-[#CBD5E1]">
-            Official MCC Placement Assessment Rankings • Week {weekNumber}
+            {isQuizWinners ? "Official MCC Weekly Quiz Rankings" : "Official MCC Placement Assessment Rankings"} • Week {weekNumber}
             {publishedBy && (
               <span className="text-[#94A3B8] block mt-0.5">
-                Published by <strong className="text-white">{publishedBy}</strong> ({publishedByRole === "ADMIN" ? "Administrator" : "Placement Lead"}){publishedAt ? ` • ${new Date(publishedAt).toLocaleDateString()}` : ""}
+                Published by <strong className="text-white">{publishedBy}</strong> ({publishedByRole === "ADMIN" ? "Administrator" : responsibleLabel}){publishedAt ? ` • ${new Date(publishedAt).toLocaleDateString()}` : ""}
               </span>
             )}
           </p>
@@ -100,7 +107,7 @@ export const WeeklyLeaderboard: React.FC<WeeklyLeaderboardProps> = ({
               {entries.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-8 text-center text-xs text-[#94A3B8] italic">
-                    No placement results available yet.
+                    No {isQuizWinners ? "quiz results" : "placement results"} available yet.
                   </td>
                 </tr>
               ) : (
