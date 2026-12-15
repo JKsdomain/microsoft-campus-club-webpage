@@ -90,6 +90,7 @@ function StudentsCornerInner() {
   const [quizWinnersPublishedByRole, setQuizWinnersPublishedByRole] = useState<string | null>(null);
   const [quizWinnersPublishedAt, setQuizWinnersPublishedAt] = useState<string | null>(null);
   const [quizWinnersWeekNumber, setQuizWinnersWeekNumber] = useState<number>(1);
+  const [quizWinnersTitle, setQuizWinnersTitle] = useState<string>("General Quiz");
 
   // Activity Availability State & Enforcement
   const [activityAvailability, setActivityAvailability] = useState<ActivityAvailabilityMap>(INITIAL_ACTIVITY_AVAILABILITY);
@@ -163,6 +164,7 @@ function StudentsCornerInner() {
         setQuizWinnersPublishedByRole(data.publishedByRole || null);
         setQuizWinnersPublishedAt(data.publishedAt || null);
         setQuizWinnersWeekNumber(data.weekNumber || 1);
+        setQuizWinnersTitle(data.activityTitle || "General Quiz");
       }
     } catch (e) {
       console.error("Failed to fetch quiz winners data", e);
@@ -827,6 +829,7 @@ function StudentsCornerInner() {
             weekNumber={quizWinnersWeekNumber}
             activityLabel="General Quiz"
             responsibleLabel="Quiz Lead"
+            activityTitle={quizWinnersTitle}
           />
         )}
 
