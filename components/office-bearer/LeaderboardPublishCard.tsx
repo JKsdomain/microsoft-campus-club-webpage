@@ -15,6 +15,10 @@ export const LeaderboardPublishCard: React.FC<LeaderboardPublishCardProps> = ({
   activityType,
   assignedResponsibility,
 }) => {
+  const leaderboardActivity = activityType || "Placement Questions";
+  const isQuiz = leaderboardActivity.toLowerCase().includes("quiz");
+  const leaderboardName = isQuiz ? "Quiz Winners Leaderboard" : "Placement Leaderboard";
+  const responsibleLabel = isQuiz ? "Quiz Lead" : "Placement Lead";
   const [isPublished, setIsPublished] = useState<boolean>(false);
   const [publishedBy, setPublishedBy] = useState<string | null>(null);
   const [publishedByRole, setPublishedByRole] = useState<string | null>(null);
@@ -29,7 +33,7 @@ export const LeaderboardPublishCard: React.FC<LeaderboardPublishCardProps> = ({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch("/api/leaderboard");
+      const res = await fetch(`/api/leaderboard?type=${encodeURIComponent(leaderboardActivity)}`);
       if (res.ok) {
         const data = await res.json();
         setIsPublished(Boolean(data.isPublished));
@@ -59,7 +63,7 @@ export const LeaderboardPublishCard: React.FC<LeaderboardPublishCardProps> = ({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: newAction,
-          activityType: "Placement Questions",
+          activityType: leaderboardActivity,
         }),
       });
 
@@ -83,7 +87,7 @@ export const LeaderboardPublishCard: React.FC<LeaderboardPublishCardProps> = ({
     setDownloadingExcel(true);
     setErrorMsg(null);
     try {
-      const exportType = activityType || "Placement Questions";
+      const exportType = leaderboardActivity;
       const res = await fetch(`/api/leaderboard/export?type=${encodeURIComponent(exportType)}`);
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -107,7 +111,6 @@ export const LeaderboardPublishCard: React.FC<LeaderboardPublishCardProps> = ({
     }
   };
 
-  const isQuiz = (activityType || "").toLowerCase().includes("quiz");
   const isObAuthorized =
     role === "ADMIN" ||
     (isQuiz
@@ -115,7 +118,7 @@ export const LeaderboardPublishCard: React.FC<LeaderboardPublishCardProps> = ({
       : (assignedResponsibility || "").toLowerCase().includes("placement"));
 
   const handleResetLeaderboard = async () => {
-    if (!window.confirm("Are you sure you want to reset the leaderboard for a new placement round? This will advance the round/week number and unpublish current rankings until the new round completes.")) {
+    if (!window.confirm(`Are you sure you want to reset the ${leaderboardName.toLowerCase()} for a new week? This will advance the week number and unpublish current rankings.`)) {
       return;
     }
     setActionLoading(true);
@@ -124,7 +127,7 @@ export const LeaderboardPublishCard: React.FC<LeaderboardPublishCardProps> = ({
       const res = await fetch("/api/leaderboard", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "reset" }),
+        body: JSON.stringify({ action: "reset", activityType: leaderboardActivity }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || "Failed to reset leaderboard.");
@@ -147,10 +150,12 @@ export const LeaderboardPublishCard: React.FC<LeaderboardPublishCardProps> = ({
           </div>
           <div>
             <h3 className="text-base font-bold text-[#F8FAFC]">
-              Placement Leaderboard Publication Control (Week {weekNumber})
+              {leaderboardName} Publication Control (Week {weekNumber})
             </h3>
             <p className="text-xs text-[#94A3B8]">
-              Manage public visibility, reset rounds, and download official Placement assessment rankings.
+              {isQuiz
+                ? "Manage the weekly quiz winners visible to students and download official rankings."
+                : "Manage public visibility, reset rounds, and download official Placement assessment rankings."}
             </p>
           </div>
         </div>
@@ -190,7 +195,7 @@ export const LeaderboardPublishCard: React.FC<LeaderboardPublishCardProps> = ({
           {isPublished && publishedBy && (
             <div className="text-[11px] font-mono text-[#94A3B8]">
               Published by <strong className="text-[#F8FAFC]">{publishedBy}</strong> (
-              {publishedByRole === "ADMIN" ? "Administrator" : "Placement Lead"})
+              {publishedByRole === "ADMIN" ? "Administrator" : responsibleLabel})
               {publishedAt && ` • ${new Date(publishedAt).toLocaleString()}`}
             </div>
           )}
@@ -265,7 +270,7 @@ export const LeaderboardPublishCard: React.FC<LeaderboardPublishCardProps> = ({
             </Button>
           ) : (
             <span className="text-xs text-[#94A3B8] italic">
-              Publishing is restricted to Admin & Placement Questions OB.
+              Publishing is restricted to Admin & {isQuiz ? "General Quiz" : "Placement Questions"} OB.
             </span>
           )}
         </div>
