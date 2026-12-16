@@ -74,6 +74,7 @@ export const OBAuthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               status: p.status === "Pending" ? "Pending Approval" : p.status === "Pending Re-Approval" ? "Pending Re-Approval" : p.status,
               questionsDetected: p.questionsDetected || 0,
               csvFileName: p.csvFileName || "",
+              rejectionReason: p.rejectionReason || "",
               revisionNumber: p.revisionNumber || 0,
               parentId: p.parentId || null,
               startAt: p.startAt || null,
