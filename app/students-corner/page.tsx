@@ -236,6 +236,19 @@ function StudentsCornerInner() {
       setIsValidatingTest(null);
 
       if (!res.ok || !data.allowed) {
+        if (data.status === "CONFIGURATION_ERROR") {
+          // This is not a student-facing activity state; keep the normal card
+          // closed until the quiz in-charge corrects the published setup.
+          setActivityAvailability((prev) => ({ ...prev, [testType]: "CLOSED" }));
+          setAvailabilityNotice({
+            isOpen: true,
+            type: "ERROR",
+            title: `${testType} Setup Needs Attention`,
+            message: data.message || "This assessment has an incomplete question configuration. Please contact the quiz in-charge.",
+          });
+          return;
+        }
+
         setActivityAvailability((prev) => ({ ...prev, [testType]: data.status || "CLOSED" }));
 
         // Specifically check for EXPIRED status / message
