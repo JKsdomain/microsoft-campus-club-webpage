@@ -319,7 +319,10 @@ export const QuizConfiguration: React.FC<QuizConfigurationProps> = ({
       };
     } else {
       const newQ = {
-        id: `q${uploadedQuestions.length + 1}`,
+        // Do not derive the ID only from the array length: deleting a question and
+        // adding another one could otherwise create duplicate IDs. Duplicate IDs
+        // make answers/navigation unreliable for students.
+        id: `q-${Date.now()}-${uploadedQuestions.length + 1}`,
         question: modalQuestionText,
         options: opts,
         correctAnswer: correct,
@@ -1165,23 +1168,46 @@ export const QuizConfiguration: React.FC<QuizConfigurationProps> = ({
 
             <form onSubmit={handleSaveModalQuestion} className="space-y-4 text-xs">
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[#CBD5E1] font-semibold">
-                    Question Text <span className="text-red-400">*</span>
-                  </label>
-                  <label className="flex items-center space-x-1.5 cursor-pointer select-none text-[11px] text-[#22D3EE]">
-                    <input
-                      type="checkbox"
-                      checked={modalIsCode}
-                      onChange={(e) => setModalIsCode(e.target.checked)}
-                      className="rounded border-white/20 bg-[#07111F] text-[#0078D4] focus:ring-[#0078D4]"
-                    />
-                    <span>Is Code Question</span>
-                  </label>
+                <label className="block text-[#CBD5E1] font-semibold mb-2">
+                  Question Type <span className="text-red-400">*</span>
+                </label>
+                <div className="grid grid-cols-2 gap-2 mb-3">
+                  <button
+                    type="button"
+                    onClick={() => setModalIsCode(false)}
+                    className={`rounded-xl border p-3 text-left transition-colors ${
+                      !modalIsCode
+                        ? "border-[#0078D4] bg-[#0078D4]/15 text-[#22D3EE]"
+                        : "border-white/10 bg-[#07111F] text-[#94A3B8] hover:border-white/25"
+                    }`}
+                  >
+                    <span className="block font-semibold">Multiple Choice</span>
+                    <span className="mt-0.5 block text-[10px]">Standard text question</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setModalIsCode(true)}
+                    className={`rounded-xl border p-3 text-left transition-colors ${
+                      modalIsCode
+                        ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-300"
+                        : "border-white/10 bg-[#07111F] text-[#94A3B8] hover:border-white/25"
+                    }`}
+                  >
+                    <span className="block font-semibold">Code Output</span>
+                    <span className="mt-0.5 block text-[10px]">Preserves indentation and line breaks</span>
+                  </button>
                 </div>
+                <label className="block text-[#CBD5E1] font-semibold mb-1">
+                  {modalIsCode ? "Code / Prompt" : "Question Text"} <span className="text-red-400">*</span>
+                </label>
+                {modalIsCode && (
+                  <p className="mb-2 text-[11px] leading-relaxed text-emerald-300/85">
+                    Paste or type the code exactly as students must see it. Tabs, spaces, and line breaks will be retained.
+                  </p>
+                )}
                 <textarea
                   required
-                  rows={4}
+                  rows={modalIsCode ? 10 : 4}
                   value={modalQuestionText}
                   onChange={(e) => setModalQuestionText(e.target.value)}
                   placeholder={
@@ -1190,8 +1216,10 @@ export const QuizConfiguration: React.FC<QuizConfigurationProps> = ({
                       : "Enter the complete question prompt..."
                   }
                   className={`w-full p-2.5 rounded-xl bg-[#07111F] border border-white/15 text-[#F8FAFC] text-xs focus:outline-none focus:border-[#0078D4] ${
-                    modalIsCode ? "font-mono whitespace-pre" : ""
+                    modalIsCode ? "font-mono leading-relaxed whitespace-pre" : ""
                   }`}
+                  spellCheck={!modalIsCode}
+                  style={modalIsCode ? { tabSize: 4 } : undefined}
                 />
               </div>
 
