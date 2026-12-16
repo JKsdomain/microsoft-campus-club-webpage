@@ -52,6 +52,8 @@ export const QuizConfiguration: React.FC<QuizConfigurationProps> = ({
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [isLoadingDb, setIsLoadingDb] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [rejectedProposalId, setRejectedProposalId] = useState<string | null>(null);
+  const [rejectionReason, setRejectionReason] = useState<string>("");
 
   // Question CRUD Modal State
   const [questionModalOpen, setQuestionModalOpen] = useState<boolean>(false);
@@ -363,8 +365,7 @@ export const QuizConfiguration: React.FC<QuizConfigurationProps> = ({
     setValidationError(null);
 
     try {
-      // Create a single proposal in PENDING status for Admin Approval
-      await submitQuizProposal({
+      const proposalPayload = {
         type: activityType,
         title: title || `${activityType} Submission`,
         questions: uploadedQuestions,
@@ -377,15 +378,39 @@ export const QuizConfiguration: React.FC<QuizConfigurationProps> = ({
         csvFileName: csvFileName || `${activityType.toLowerCase().replace(" ", "_")}_set.csv`,
         startAt: startDateTime.toISOString(),
         endAt: endDateTime.toISOString(),
-      });
+      };
+
+      if (rejectedProposalId) {
+        const response = await fetch("/api/admin/proposals", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: rejectedProposalId,
+            action: "resubmit_rejected",
+            changes: proposalPayload,
+          }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(result.message || "Unable to resubmit the rejected proposal.");
+        }
+        setRejectedProposalId(null);
+        setRejectionReason("");
+      } else {
+        await submitQuizProposal(proposalPayload);
+      }
 
       setSubmitSuccess(true);
-      setSaveMessage(`${activityType} proposal submitted for Admin approval! Status: Waiting for Approval.`);
+      setSaveMessage(
+        rejectedProposalId
+          ? `${activityType} correction resubmitted for Admin approval! Status: Waiting for Approval.`
+          : `${activityType} proposal submitted for Admin approval! Status: Waiting for Approval.`
+      );
       if (refreshProposals) refreshProposals();
       setTimeout(() => setSubmitSuccess(false), 5000);
     } catch (e: any) {
       console.error("Submission error:", e);
-      setValidationError("Network error submitting configuration for approval.");
+      setValidationError(e?.message || "Network error submitting configuration for approval.");
     } finally {
       setIsSaving(false);
     }
@@ -448,6 +473,34 @@ export const QuizConfiguration: React.FC<QuizConfigurationProps> = ({
   // Filter recent submissions for this activity
   const relevantSubmissions = submissions.filter((s) => s.type === activityType);
 
+  const handleEditRejectedProposal = (submission: any) => {
+    setRejectedProposalId(submission.id);
+    setRejectionReason(submission.rejectionReason || "");
+    setTitle(submission.title || "");
+    setUploadedQuestions(Array.isArray(submission.questions) ? submission.questions : []);
+    setCsvQuestionsCount(Array.isArray(submission.questions) ? submission.questions.length : 0);
+    setQuestionsToUpload(submission.questionsToUpload || submission.questions?.length || 1);
+    setQuestionsToDisplay(submission.questionsToDisplay || submission.questions?.length || 1);
+    setRandomQuestions(submission.randomQuestions ?? true);
+    setRandomChoices(submission.randomChoices ?? false);
+    setTimerMinutes(submission.timerMinutes || (activityType === "Placement Questions" ? 30 : 15));
+    setCsvFileName(submission.csvFileName || `${activityType.toLowerCase().replace(" ", "_")}_resubmission.csv`);
+    if (submission.startAt) {
+      const date = new Date(submission.startAt);
+      setStartDate(date.toISOString().split("T")[0]);
+      setStartTime(date.toTimeString().substring(0, 5));
+    }
+    if (submission.endAt) {
+      const date = new Date(submission.endAt);
+      setEndDate(date.toISOString().split("T")[0]);
+      setEndTime(date.toTimeString().substring(0, 5));
+    }
+    setIsValidated(Array.isArray(submission.questions) && submission.questions.length > 0);
+    setValidationError(null);
+    setSaveMessage("Rejected proposal loaded. Correct it below, then submit it again for approval.");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const formatDisplayDateTime = (dateStr?: string | null) => {
     if (!dateStr) return "—";
     try {
@@ -469,6 +522,23 @@ export const QuizConfiguration: React.FC<QuizConfigurationProps> = ({
             <span className="text-xs text-emerald-300">
               Your {activityType} configuration, schedule, and CSV set have been routed to the Admin Approval Queue (Status: Pending Approval).
             </span>
+          </div>
+        </div>
+      )}
+
+      {rejectedProposalId && (
+        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-200 text-xs flex items-start gap-3">
+          <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
+          <div>
+            <strong className="block text-red-300">Editing a rejected proposal</strong>
+            <p className="mt-1 leading-relaxed text-[#CBD5E1]">
+              Correct the configuration below and submit it again. The same proposal will return to the Admin Approval Queue.
+            </p>
+            {rejectionReason && (
+              <p className="mt-2 rounded-lg bg-black/20 px-3 py-2 text-red-100">
+                <span className="font-semibold">Admin feedback: </span>{rejectionReason}
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -1026,6 +1096,24 @@ export const QuizConfiguration: React.FC<QuizConfigurationProps> = ({
                       <span>{sub.csvFileName}</span>
                       <span>{sub.submittedDate}</span>
                     </div>
+
+                    {sub.status === "Rejected" && (
+                      <div className="pt-2 border-t border-red-500/15 space-y-2">
+                        {sub.rejectionReason && (
+                          <p className="rounded-lg bg-red-500/5 px-2.5 py-2 text-[11px] leading-relaxed text-red-200">
+                            <span className="font-semibold text-red-300">Admin feedback: </span>{sub.rejectionReason}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleEditRejectedProposal(sub)}
+                          className="text-[11px] font-semibold text-[#22D3EE] hover:underline flex items-center space-x-1"
+                        >
+                          <Edit3 className="w-3 h-3" />
+                          <span>Edit &amp; Resubmit</span>
+                        </button>
+                      </div>
+                    )}
 
                     {/* Extend Deadline Quick Action for Approved submissions */}
                     {sub.status === "Approved" && (
