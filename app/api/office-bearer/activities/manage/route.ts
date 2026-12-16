@@ -140,14 +140,33 @@ export async function POST(req: Request) {
     }
 
     const dbType = mapTypeToDb(type);
-    const parsedQuestions = (Array.isArray(questions) ? questions : []).map((q: any, idx: number) => ({
-      id: q.id || `q${idx + 1}`,
-      question: q.question,
-      options: Array.isArray(q.options) ? q.options : [],
-      correctAnswer: q.correctAnswer || (Array.isArray(q.options) ? q.options[0] : ""),
-      explanation: q.explanation || "",
-      isCode: Boolean(q.isCode),
-    }));
+    const usedQuestionIds = new Set<string>();
+    const parsedQuestions = (Array.isArray(questions) ? questions : []).map((q: any, idx: number) => {
+      const requestedId = String(q.id || `q${idx + 1}`);
+      const id = usedQuestionIds.has(requestedId) ? `${requestedId}-${idx + 1}` : requestedId;
+      usedQuestionIds.add(id);
+
+      return {
+        id,
+        // Do not trim question text: code-output questions must retain their
+        // original line breaks and indentation exactly as entered by the OB.
+        question: typeof q.question === "string" ? q.question.replace(/\r\n/g, "\n") : "",
+        options: Array.isArray(q.options) ? q.options : [],
+        correctAnswer: q.correctAnswer || (Array.isArray(q.options) ? q.options[0] : ""),
+        explanation: q.explanation || "",
+        isCode: Boolean(q.isCode),
+      };
+    });
+
+    const invalidQuestion = parsedQuestions.find(
+      (q) => !q.question.trim() || q.options.filter((option: unknown) => String(option || "").trim()).length < 2 || !q.correctAnswer
+    );
+    if (invalidQuestion) {
+      return NextResponse.json(
+        { message: "Every question needs text, at least two choices, and a correct answer before it can be saved." },
+        { status: 400 }
+      );
+    }
 
     const totalCount = parsedQuestions.length;
     const uploadCount = Number(questionsToUpload) || totalCount || 1;
