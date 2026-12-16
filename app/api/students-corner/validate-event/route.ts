@@ -3,6 +3,15 @@ import { dbConnect } from "@/lib/db/dbConnect";
 import { SystemSetting, ProposalModel, TestAttempt } from "@/lib/db/models";
 import { ACTIVE_PLACEMENT_SET, ACTIVE_QUIZ_SET } from "@/lib/studentState";
 
+function shuffleQuestions<T>(questions: T[]): T[] {
+  const shuffled = [...questions];
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+  }
+  return shuffled;
+}
+
 // POST /api/students-corner/validate-event
 // Body: { activityName: "Placement Questions" | "General Quiz" | "Technical Games", email?: string }
 // Validates whether the event is currently OPEN in MongoDB and checks if the student (by normalized email) has already attempted it.
@@ -132,12 +141,25 @@ export async function POST(req: Request) {
 
       // If active proposal exists, return its details respecting questionsToDisplay and randomization
       if (activeProposal) {
-        let pool = Array.isArray(activeProposal.questions) ? [...activeProposal.questions] : [];
-        if (activeProposal.randomQuestions) {
-          pool.sort(() => Math.random() - 0.5);
+        const pool = Array.isArray(activeProposal.questions) ? [...activeProposal.questions] : [];
+        const configuredDisplayCount = Number(activeProposal.questionsToDisplay) || pool.length || (activityName === "Placement Questions" ? 4 : 3);
+        const displayLimit = Math.max(1, Math.floor(configuredDisplayCount));
+
+        // Never silently serve fewer questions than the OB configured. This
+        // prevents one student receiving 14 while another expects the 15-question test.
+        if (pool.length < displayLimit) {
+          return NextResponse.json(
+            {
+              allowed: false,
+              status: "CONFIGURATION_ERROR",
+              message: `This assessment is configured for ${displayLimit} questions, but only ${pool.length} valid questions are available. Please contact the quiz in-charge.`,
+            },
+            { status: 409 }
+          );
         }
-        const displayLimit = activeProposal.questionsToDisplay || pool.length || (activityName === "Placement Questions" ? 4 : 3);
-        const selected = pool.slice(0, displayLimit);
+
+        const selectedPool = activeProposal.randomQuestions ? shuffleQuestions(pool) : pool;
+        const selected = selectedPool.slice(0, displayLimit);
 
         const publicQuestions = selected.map((q: any) => {
           let opts = Array.isArray(q.options) ? [...q.options] : [];
