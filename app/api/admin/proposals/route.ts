@@ -5,6 +5,34 @@ import { ProposalModel, OfficeBearer, AuditLog, TestAttempt, TestAnswer, Securit
 import { getAuthenticatedUser } from "@/lib/authHelper";
 import mongoose from "mongoose";
 
+function normalizeAssessmentQuestions(questions: unknown): any[] {
+  const usedQuestionIds = new Set<string>();
+  return (Array.isArray(questions) ? questions : []).map((question: any, index: number) => {
+    const requestedId = String(question.id || `q${index + 1}`);
+    const id = usedQuestionIds.has(requestedId) ? `${requestedId}-${index + 1}` : requestedId;
+    usedQuestionIds.add(id);
+
+    return {
+      id,
+      // Keep code exactly as entered, including indentation and line breaks.
+      question: typeof question.question === "string" ? question.question.replace(/\r\n/g, "\n") : "",
+      options: Array.isArray(question.options) ? question.options : [],
+      correctAnswer: question.correctAnswer || (Array.isArray(question.options) ? question.options[0] : ""),
+      explanation: question.explanation || "",
+      isCode: Boolean(question.isCode),
+    };
+  });
+}
+
+function hasInvalidAssessmentQuestion(questions: any[]): boolean {
+  return questions.some(
+    (question) =>
+      !question.question.trim() ||
+      question.options.filter((option: unknown) => String(option || "").trim()).length < 2 ||
+      !question.correctAnswer
+  );
+}
+
 // GET /api/admin/proposals
 // Returns all proposals from MongoDB, formatted for AdminAuthProvider and OBAuthProvider
 export async function GET() {
@@ -51,6 +79,7 @@ export async function GET() {
         timerMinutes: p.timerMinutes,
         questionsDetected: p.questionsDetected,
         csvFileName: p.csvFileName,
+        rejectionReason: p.rejectionReason || "",
         // Feed-specific metadata
         mediaType: p.mediaType || "none",
         mediaUrl: p.mediaUrl || null,
@@ -123,6 +152,18 @@ export async function POST(req: Request) {
     };
 
     const dbType = typeMap[type] || type;
+    const normalizedQuestions = normalizeAssessmentQuestions(questions);
+
+    // Technical Games currently shares the General Quiz proposal type but does
+    // not submit an assessment question bank, so validate only when questions
+    // are actually supplied here. The quiz configuration screen itself still
+    // requires at least one question before submission.
+    if ((dbType === "GENERAL_QUIZ" || dbType === "PLACEMENT_QUESTIONS") && normalizedQuestions.length > 0 && hasInvalidAssessmentQuestion(normalizedQuestions)) {
+      return NextResponse.json(
+        { message: "Every question needs text, at least two choices, and a correct answer before it can be submitted." },
+        { status: 400 }
+      );
+    }
 
     // Timeline validation for General Quiz & Placement Questions
     let parsedStartAt: Date | null = null;
@@ -172,16 +213,7 @@ export async function POST(req: Request) {
       questionsDetected,
       csvFileName,
       details: finalDetails,
-      questions: Array.isArray(questions)
-        ? questions.map((q: any, idx: number) => ({
-            id: q.id || `q${idx + 1}`,
-            question: q.question,
-            options: Array.isArray(q.options) ? q.options : [],
-            correctAnswer: q.correctAnswer || (Array.isArray(q.options) ? q.options[0] : ""),
-            explanation: q.explanation || "",
-            isCode: Boolean(q.isCode),
-          }))
-        : [],
+      questions: normalizedQuestions,
       // Feed-specific metadata
       mediaType: mediaType || "none",
       mediaUrl: mediaUrl || null,
@@ -280,6 +312,93 @@ export async function PUT(req: Request) {
         { message: "Proposal not found." },
         { status: 404 }
       );
+    }
+
+    // ----- REJECTED QUIZ/PLACEMENT RESUBMISSION -----
+    // Keep the same proposal document rather than forcing the OB to create a
+    // duplicate proposal after correcting the admin's feedback.
+    if (action === "resubmit_rejected") {
+      if (proposal.status !== "REJECTED") {
+        return NextResponse.json({ message: "Only rejected proposals can be corrected and resubmitted." }, { status: 400 });
+      }
+      if (!["GENERAL_QUIZ", "PLACEMENT_QUESTIONS"].includes(proposal.type)) {
+        return NextResponse.json({ message: "This resubmission flow is available only for Quiz and Placement Questions." }, { status: 400 });
+      }
+
+      const cookieStore = await cookies();
+      const authUser = await getAuthenticatedUser(cookieStore);
+      if (!authUser) {
+        return NextResponse.json({ message: "Please log in as the responsible Office Bearer to resubmit this proposal." }, { status: 401 });
+      }
+
+      const responsibility = (authUser.responsibility || "").toLowerCase();
+      const isAssignedLead = proposal.type === "GENERAL_QUIZ"
+        ? responsibility.includes("quiz")
+        : responsibility.includes("placement");
+      const isAuthor = proposal.submittedBy === authUser.name || (proposal as any).authorEmail === authUser.email;
+      if (authUser.role !== "ADMIN" && (!isAssignedLead || !isAuthor)) {
+        return NextResponse.json({ message: "Only the Office Bearer who owns this activity can resubmit it." }, { status: 403 });
+      }
+
+      const updated = changes && typeof changes === "object" ? changes : {};
+      const normalizedQuestions = normalizeAssessmentQuestions(updated.questions);
+      if (hasInvalidAssessmentQuestion(normalizedQuestions)) {
+        return NextResponse.json(
+          { message: "Every question needs text, at least two choices, and a correct answer before it can be resubmitted." },
+          { status: 400 }
+        );
+      }
+
+      const startAt = new Date(updated.startAt);
+      const endAt = new Date(updated.endAt);
+      if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime()) || endAt.getTime() <= startAt.getTime()) {
+        return NextResponse.json({ message: "Please provide a valid end date and time after the start date and time." }, { status: 400 });
+      }
+
+      const totalQuestions = normalizedQuestions.length;
+      const requestedDisplayCount = Number(updated.questionsToDisplay) || totalQuestions;
+      const questionsToDisplay = Math.max(1, Math.min(Math.floor(requestedDisplayCount), totalQuestions));
+      const oldStatus = proposal.status;
+      const oldRejectionReason = proposal.rejectionReason || "";
+
+      proposal.title = String(updated.title || proposal.title);
+      proposal.questions = normalizedQuestions;
+      proposal.questionsToUpload = totalQuestions;
+      proposal.questionsToDisplay = questionsToDisplay;
+      proposal.questionsDetected = totalQuestions;
+      proposal.randomQuestions = updated.randomQuestions !== undefined ? Boolean(updated.randomQuestions) : proposal.randomQuestions;
+      proposal.randomChoices = updated.randomChoices !== undefined ? Boolean(updated.randomChoices) : proposal.randomChoices;
+      proposal.timerMinutes = Number(updated.timerMinutes) || proposal.timerMinutes;
+      proposal.csvFileName = String(updated.csvFileName || proposal.csvFileName || "");
+      proposal.startAt = startAt;
+      proposal.endAt = endAt;
+      proposal.details = `${proposal.title} - ${questionsToDisplay} questions to display out of ${totalQuestions} configured.`;
+      proposal.status = "PENDING";
+      proposal.isActive = false;
+      proposal.submittedAt = new Date();
+      proposal.reviewedAt = null;
+      proposal.reviewedBy = null;
+      proposal.rejectionReason = null;
+      await proposal.save();
+
+      await AuditLog.create({
+        actorType: authUser.role === "ADMIN" ? "ADMIN" : "OFFICE_BEARER",
+        actorName: authUser.name,
+        actorEmail: authUser.email,
+        role: authUser.role === "ADMIN" ? "Administrator" : "Office Bearer",
+        action: "REJECTED_PROPOSAL_RESUBMITTED",
+        module: "Approval Workflow",
+        targetId: proposal._id,
+        targetType: proposal.type,
+        originalValue: { status: oldStatus, rejectionReason: oldRejectionReason },
+        modifiedValue: { status: "PENDING", title: proposal.title, questionsToDisplay },
+        metadata: { action: "resubmit_rejected", totalQuestions },
+      });
+
+      return NextResponse.json({
+        message: "Corrected proposal resubmitted for admin approval.",
+        proposal: { id: String(proposal._id), status: "Pending Approval" },
+      });
     }
 
     // ----- REVISION CREATION (OB edits a published/approved activity) -----
